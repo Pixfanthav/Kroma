@@ -205,7 +205,7 @@ internal fun MainActivity.runGraph() {
     // the plain screen shows what the graph ran (both ways: a graph starts from the plain screen, the plain screen ends as the graph)
     prefs.edit().putString("prompt", p.prompt).putInt("steps", p.steps).putInt("count", p.count).putString("model", p.model)
         .apply { RATIOS.indices.firstOrNull { sizeOf(p.model, it) == (p.w to p.h) }?.let { putString("ratio_name", RATIOS[it].first) }
-                 if (sizeScalable(p.model)) { putInt("size_w", p.w); putInt("size_h", p.h) } }.apply()
+                 if (sizeScalable(p.model)) { putInt("size_w", p.w); putInt("size_h", p.h); remove("lock_r") } }.apply()
     setLoraList(p.model, p.loras)
     afterRun = if (p.upscale) ({ upscale() }) else null
     Logs.add("graph run: ${p.model} ${p.w}x${p.h} ${p.steps} steps, ${p.sampler}/${p.scheduler}, cfg ${p.cfg}, lora ${if (p.loras.isEmpty()) "none" else p.loras.joinToString(", ") { "${it.first} ${it.second}" }}, upscale ${p.upscale}")

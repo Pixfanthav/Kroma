@@ -219,7 +219,8 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         val l = rows(n + maxOf(t, if (useCfg) negT else 0))
         val rng = java.util.Random(seed)
         val x = FloatArray(C * n) { (rng.nextGaussian() * sig[0]).toFloat() }
-        val fs = FlowSampler(sampler, sig, 0) { FloatArray(C * n) { rng.nextGaussian().toFloat() } }
+        // 5.0: MOSS-Image's shift, used by dpmpp_2m_sde only, and only for a schedule that starts at 1 (Sched's never does)
+        val fs = FlowSampler(sampler, sig, 0, { FloatArray(C * n) { rng.nextGaussian().toFloat() } }, 5.0)
         var x0 = x
         for (i in 0 until sig.size - 1) {
             if (stop()) break

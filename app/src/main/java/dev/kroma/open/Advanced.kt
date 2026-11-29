@@ -17,7 +17,12 @@ object Advanced {
     /** What the badge says. One place, so the name can change without touching anything else. */
     const val BADGE = "EX"
 
-    val SAMPLERS = listOf("er_sde", "euler", "euler_ancestral", "dpmpp_2m")
+    val SAMPLERS = listOf("er_sde", "euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep", "uni_pc")
+    /** the line under a sampler's name in the list */
+    fun samplerHint(n: String) = when (n) {
+        "er_sde" -> tr(R.string.smp_er_sde); "euler" -> tr(R.string.smp_euler); "euler_ancestral" -> tr(R.string.smp_euler_a)
+        "dpmpp_2m" -> tr(R.string.smp_dpmpp_2m); "dpmpp_2m_sde" -> tr(R.string.smp_dpmpp_2m_sde)
+        "res_multistep" -> tr(R.string.smp_res_multistep); "uni_pc" -> tr(R.string.smp_uni_pc); else -> "" }
     /** MOSS-Image: HaDeS-MOSS-Turbo (DeVilDoNia, Apache-2.0, LoRAs on the SFT: "turbo8" 8-step v0.7, "turbo4" 4-step v0.6; euler, simple,
      *  shift 5, CFG 1 fixed) first; then the shared flow samplers for the model as it was released (SFT, or a fine-tune of it: CFG 3, shift 5, 30-50 steps) */
     val SAMPLERS_MOSS = listOf("turbo8", "turbo4") + SAMPLERS

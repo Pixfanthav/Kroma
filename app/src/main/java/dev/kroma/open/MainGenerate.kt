@@ -109,7 +109,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
     if (models.installed(chip!!).none { it.isModel }) { status(tr(R.string.no_model_on_this_phone_yet_2)); return }
     val count = jobs.size
     running = true; stopRequested = false; graphView?.locked = true; Engine.abort(false)
-    stopSong(); songBtn?.visibility = View.GONE
+    songs.pause()
     goBtn.text = tr(R.string.stop); extraBtns.forEach { it.isEnabled = false }
     Logs.run("generate ${jobs.size} picture(s)"); Logs.add("memory ${availMb()}MB available")
     // which build made it and on what: a report then says by itself which app and engine libraries ran
@@ -418,7 +418,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val tok = File(b, "tok"); val qte = File(b, "qte")
         val (hid, t) = MossText.hidden(qte, MossText.ids(tok, prompt)) { Logs.add(it) }
         val neg = if (tune.usesCfg) MossText.hidden(qte, MossText.ids(tok, tune.negative)) { Logs.add(it) } else null
-        g.generateFlow(hid, t, neg?.first, neg?.second ?: 0, gh, gw, seed, Sched.sigmas(steps, tune.shift, tune.scheduler), tune.sampler,
+        g.generateFlow(hid, t, neg?.first, neg?.second ?: 0, gh, gw, seed, Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler), tune.sampler,
             tune.cfg.toFloat(), { stopRequested }, preview, onStep)
     }
     if (stopRequested) { status(tr(R.string.stopped)); return false }
@@ -449,7 +449,7 @@ internal fun MainActivity.makeSong(root: File, prompt: String, seed: Long, k: In
     val secs = if (words) 240 else yueSeconds().takeIf { it > 0 } ?: 120
     val floor = if (words) 0 else yueSeconds() * 7 / 10
     Logs.add(if (words) "yue: lyrics decide the length (guard at ${secs}s)" else "yue: instrumental, ${secs}s aimed at, no end before ${floor}s")
-    val f = File(File(root.parentFile, "music").apply { mkdirs() }, "kroma_yue_$seed.mp3")
+    val f = newSongFile(root, seed)
     // the share of the whole each part takes on an 8 Gen 2 (score 15%, semantic 30%, NAR 20%, VAE 35%)
     val share = mapOf("score" to (0 to 15), "semantic" to (15 to 30), "nar" to (45 to 20), "vae" to (65 to 35))
     val names = mapOf("score" to tr(R.string.writing_the_score),
@@ -468,6 +468,7 @@ internal fun MainActivity.makeSong(root: File, prompt: String, seed: Long, k: In
         }
     }, stop = { stopRequested }, floor = floor)
     if (!ok) { status(tr(R.string.stopped)); return false }
+    saveSongInputs(f, prompt, seed, yueSeconds())
     runCatching {
         val cv = android.content.ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, f.name); put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
@@ -475,8 +476,8 @@ internal fun MainActivity.makeSong(root: File, prompt: String, seed: Long, k: In
         }
         contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv)?.let { u -> contentResolver.openOutputStream(u)?.use { o -> f.inputStream().use { it.copyTo(o) } } }
     }.onFailure { Logs.add("song not put in Music: ${it.message}") }
-    // no autoplay (it could not be turned off): the song waits behind a play button
-    runOnUiThread { songFile = f; songBtn?.apply { text = tr(R.string.play_the_song); visibility = View.VISIBLE } }
+    // no autoplay (it could not be turned off): the song waits in the player
+    runOnUiThread { loadSong(f) }
     Logs.add("done in ${hhmm((System.currentTimeMillis() - tRun) / 1000)}")
     status(tr(R.string.done_s_seed_d_saved_to_2).format(hhmm((System.currentTimeMillis() - tRun) / 1000), seed))
     return true
@@ -560,8 +561,10 @@ internal fun MainActivity.buttons() {
     val shownWaits = lastFile?.let { f -> synchronized(pending) { f in pending } } == true
     saveBtn.isEnabled = shownWaits && !running
     saveBtn.text = if (lastFile != null && !shownWaits) tr(R.string.saved) else tr(R.string.save)
-    saveAllBtn.visibility = if (n > 1) View.VISIBLE else View.GONE; saveAllBtn.isEnabled = !running; saveAllBtn.text = tr(R.string.save_n, n)
-    if (pagerReady) { pager.visibility = if (shots.size > 1) View.VISIBLE else View.GONE; pagerTv.text = "${shotAt + 1} / ${shots.size}" }
+    val song = loraModel == "yue"                          // the song's screen shows none of the picture's own controls
+    saveAllBtn.visibility = if (n > 1 && !song) View.VISIBLE else View.GONE; saveAllBtn.isEnabled = !running; saveAllBtn.text = tr(R.string.save_n, n)
+    if (song) reportTv?.visibility = View.GONE
+    if (pagerReady) { pager.visibility = if (shots.size > 1 && !song) View.VISIBLE else View.GONE; pagerTv.text = "${shotAt + 1} / ${shots.size}" }
 }
 
 /** a finished picture joins this session's list and is the one on screen (the list keeps the last 50) */
@@ -645,20 +648,4 @@ internal fun MainActivity.weightFmt(id: String): String {
     val c = Advanced.custom(id); val root = models.root
     val dir = if (c.isNotEmpty() && File(root, "custom/$c/engine").isDirectory) File(root, "custom/$c/engine") else File(root, "${id}_bundle/engine")
     return when (runCatching { File(dir, "format.txt").readText().trim().take(2) }.getOrDefault("")) { "q8" -> "Q8"; "q4" -> "Q4"; else -> "fp16" }
-}
-
-/** Releases the song's player and puts the button back to Play. */
-internal fun MainActivity.stopSong() {
-    runCatching { songPlayer?.release() }; songPlayer = null
-    songBtn?.text = tr(R.string.play_the_song)
-}
-
-/** The button under the progress line: plays the last song, and stops it while it plays (it also stops by itself at the end). */
-internal fun MainActivity.toggleSong() {
-    if (songPlayer != null) { stopSong(); return }
-    val f = songFile ?: return
-    runCatching {
-        songPlayer = android.media.MediaPlayer().apply { setDataSource(f.absolutePath); prepare(); setOnCompletionListener { stopSong() }; start() }
-        songBtn?.text = tr(R.string.stop_the_song)
-    }.onFailure { Logs.add("song not played: ${it.message}"); stopSong() }
 }

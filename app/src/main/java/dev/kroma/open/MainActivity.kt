@@ -34,7 +34,8 @@ import kotlin.concurrent.thread
 
 /**
  * One screen at a time, built in code: the first-run agreement, the model download for this phone's chip,
- * then generation. Krea 2 Turbo only: prompt, steps, seed, aspect ratio, repeat count.
+ * then generation, for whichever model is picked (Krea 2, Anima, MOSS-Image, FLUX.2 Klein, SDXL, or YuE2 for songs): prompt,
+ * steps, seed, aspect ratio, repeat count, LoRAs, and a start picture where the model takes one.
  */
 class MainActivity : Activity() {
     lateinit var models: Models
@@ -68,11 +69,9 @@ class MainActivity : Activity() {
     internal var graphImageNode = 0                     // the Start image node a picked picture goes to
     internal var yueLenBtn: View? = null                // YuE2: the song's length (a label and its chips)
     internal fun yueSeconds() = prefs.getInt("yue_seconds", 0)   // 0: as long as the song the model writes
-    internal var songPlayer: android.media.MediaPlayer? = null   // the last song, while it plays
-    internal var songFile: File? = null                          // the last song made
-    internal var songBtn: Button? = null                         // play / stop the last song (hidden until there is one)
+    internal val songs = Songs()                                 // YuE2's songs: the loaded one and its player (SongPlayer.kt)
     internal var imgStartBtn: Button? = null            // Krea 2 / Anima: img2img's start picture
-    internal var denoiseBtn: Button? = null             // and how much of it is redrawn
+    internal var denoiseBtn: View? = null               // and how much of it is redrawn
     /** the start picture(s) as small thumbnails under their button: what was picked is seen */
     internal var startThumbs: LinearLayout? = null
     /** fills [startThumbs] from the files the current model takes; hidden when there are none */
@@ -117,7 +116,7 @@ class MainActivity : Activity() {
         else tr(R.string.start_image_none_text_to_image)
     internal fun denoisePct() = prefs.getInt("denoise", 60)
     internal var maskBtn: Button? = null                // inpaint: the mask painted on the start picture
-    internal var fitBtn: Button? = null                 // cut the picture to the frame, or fit it in and draw the rest (outpaint)
+    internal var fitBtn: View? = null                   // cut the picture to the frame, or fit it in and draw the rest (outpaint)
     internal fun imgMask() = File(cacheDir, "img_mask.png")
     internal fun imgFit() = prefs.getBoolean("img_fit", false)
     internal var negEt: EditText? = null                // the extended mode's negative prompt box (shows the current model's negative)
@@ -198,11 +197,13 @@ class MainActivity : Activity() {
     /** Secondary text: captions, hints, figures. */
     internal fun note(s: String, size: Float = 13f) = text(s, size).apply { setTextColor(MUTED) }
     internal fun styled(b: Button, fill: Int, ink: Int) = b.apply {
-        isAllCaps = false; textSize = 15f; setTextColor(ink); background = round(fill); stateListAnimator = null
+        isAllCaps = false; textSize = 15f; setTextColor(enabledInk(ink)); background = ripple(round(fill)); stateListAnimator = null
         minHeight = px(50); minimumHeight = px(50); setPadding(px(18), 0, px(18), 0)
     }
     /** The one main action of a screen. */
-    internal fun primary(s: String, on: () -> Unit) = styled(Button(this), ACCENT, Color.rgb(0x1B, 0x12, 0x0F)).apply { text = s; setTypeface(typeface, Typeface.BOLD); setOnClickListener { on() } }
+    internal fun primary(s: String, on: () -> Unit) = styled(Button(this), ACCENT, Color.rgb(0x1B, 0x12, 0x0F)).apply { text = s; setTypeface(typeface, Typeface.BOLD)
+        // the main action also answers in the hand (the system's own touch setting decides whether it vibrates; no permission)
+        setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); on() } }
     internal fun button(s: String, on: () -> Unit) = styled(Button(this), FIELD, INK).apply { text = s; setOnClickListener { on() } }
     internal fun field(e: EditText) = e.apply { background = round(FIELD, 12); setPadding(px(14), px(12), px(14), px(12)); setTextColor(INK); setHintTextColor(MUTED); textSize = 15f }
     internal fun check(s: String, on: Boolean = false) = CheckBox(this).apply { text = s; isChecked = on; setTextColor(INK); textSize = 15f; buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
@@ -220,7 +221,7 @@ class MainActivity : Activity() {
         val views = ArrayList<TextView>()
         fun paint() = views.forEachIndexed { i, v ->
             // quiet: the choice is marked by an outline and the accent as ink, for a row that must not compete with the main button
-            v.background = round(if (i == sel && !quiet) ACCENT else FIELD, 12).apply { if (i == sel && quiet) setStroke(px(1) + 1, ACCENT) }
+            v.background = ripple(round(if (i == sel && !quiet) ACCENT else FIELD, 12).apply { if (i == sel && quiet) setStroke(px(1) + 1, ACCENT) }, 12)
             v.setTextColor(if (i != sel) INK else if (quiet) ACCENT else Color.rgb(0x1B, 0x12, 0x0F))
             v.setTypeface(null, if (i == sel) Typeface.BOLD else Typeface.NORMAL)
         }
@@ -274,7 +275,7 @@ class MainActivity : Activity() {
         var trOrig: String? = null; var trBusy = false; var trSet = false
         val trBtn = android.widget.TextView(this).apply {
             textSize = 13f; setTextColor(ACCENT); setPadding(px(12), px(6), px(12), px(6)); visibility = View.GONE
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = px(14).toFloat(); setStroke(px(1), ACCENT) } }
+            background = ripple(android.graphics.drawable.GradientDrawable().apply { cornerRadius = px(14).toFloat(); setStroke(px(1), ACCENT) }) }
         fun trLabel() { trBtn.text = if (trOrig != null) tr(R.string.original)
                         else tr(R.string.translate) }
         var limit = 123
@@ -343,13 +344,30 @@ class MainActivity : Activity() {
         val sizeTv = note("")
         // the size under the ratio: two sliders, the width and the height (64 .. 4096 in 64s), the ratio free; the area is kept under the
         // model's largest (sizeCap: 2048x2048, Krea 1024x1024) by taking the other side down when one goes up. A ratio chip fills both
-        // with its preset. For the models with fixed sizes (Anima's RoPE tables, SDXL's width, Wan) they are hidden
+        // with its preset. Every picture model's size can be changed (Anima's RoPE table is computed, SDXL goes through sdxlFit);
+        // they are hidden only for YuE2 (sizeScalable)
         fun sizeBar() = SeekBar(this).apply { max = (4096 - 256) / 64
             progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
         val sizeSb = sizeBar(); val sizeSbH = sizeBar()
         var sizeMoved: (() -> Unit)? = null
         var sizeModel = "krea"      // the model whose cap the sliders keep to (set by refresh)
-        fun syncSizeBars() { val (w, h) = curSize(sizeModel, 0); sizeSb.progress = (w - 256) / 64; sizeSbH.progress = (h - 256) / 64 }
+        // the ratio kept (the default): one slider over the sizes of that ratio (SizeLock); off: the width and the height apart. The
+        // kept ratio is the one of the preset tapped last, or of the size on screen when the switch was turned on
+        var locked = prefs.getBoolean("lock_ratio", true)
+        var lockR = prefs.getFloat("lock_r", 0f).toDouble()
+        var ratioNow: () -> Int = { 0 }
+        var steps64: List<Pair<Int, Int>> = emptyList()
+        fun keepRatio(w: Int, h: Int) { lockR = w.toDouble() / h; prefs.edit().putFloat("lock_r", lockR.toFloat()).apply() }
+        fun syncSizeBars() {
+            val (w, h) = curSize(sizeModel, ratioNow())
+            if (locked) {
+                if (lockR <= 0) keepRatio(w, h)
+                val preset = sizeOf(sizeModel, ratioNow())
+                steps64 = SizeLock.sizes(lockR, sizeCap(sizeModel), preset.takeIf { Math.abs(it.first.toDouble() / it.second / lockR - 1) < 0.001 },
+                    if (sizeModel == "sdxl") { s -> sdxlFit(s) == s } else { _ -> true })
+                sizeSb.max = maxOf(0, steps64.size - 1); sizeSb.progress = SizeLock.nearest(steps64, w to h)
+            } else { sizeSb.max = (4096 - 256) / 64; sizeSb.progress = (w - 256) / 64; sizeSbH.progress = (h - 256) / 64 }
+        }
         fun sizeMoved2(widthMoved: Boolean, v: Int) {
             val cap = sizeCap(sizeModel); val cur = curSize(sizeModel, 0)
             var w = cur.first; var h = cur.second
@@ -359,7 +377,9 @@ class MainActivity : Activity() {
             syncSizeBars(); sizeMoved?.invoke()
         }
         for ((sb, isW) in listOf(sizeSb to true, sizeSbH to false)) sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(b: SeekBar?, v: Int, u: Boolean) { if (u) sizeMoved2(isW, v) }
+            override fun onProgressChanged(b: SeekBar?, v: Int, u: Boolean) { if (!u) return
+                if (!locked) sizeMoved2(isW, v)
+                else steps64.getOrNull(v)?.let { if (it.first != sizeW || it.second != sizeH) { sizeW = it.first; sizeH = it.second; sizeMoved?.invoke() } } }
             override fun onStartTrackingTouch(b: SeekBar?) {}
             override fun onStopTrackingTouch(b: SeekBar?) { prefs.edit().putInt("size_w", sizeW).putInt("size_h", sizeH).apply() } })
         // the models on this phone, always shown: with one it simply says which model draws
@@ -372,6 +392,8 @@ class MainActivity : Activity() {
                        else emptyList() }
         // the saved model when it can draw, else the first that can (a pack kept without its built-in model and no fine-tune cannot)
         var modelId = installed.firstOrNull { it.id == prefs.getString("model", "") && usable(it) }?.id ?: installed.firstOrNull { usable(it) }?.id ?: installed.first().id
+        // the first run, before any step count was chosen: the opened model's own usual one (the slider above was made before the model was known)
+        if (!prefs.contains("steps")) stepsSb.progress = ((when (modelId) { "klein", "klein9" -> 4; "anima" -> Advanced.TURBO.steps; else -> 8 }) - 4).coerceIn(0, stepsSb.max)
         // a second later (the steps of a newly chosen model are set by then), not while a picture is being made
         val warmRun = Runnable { if (modelId == "anima" && !running) AnimaGen.warmMods(models.root, steps(), Advanced.tuning("anima")) { Logs.add(it) } }
         warmHook = { stepsSb.removeCallbacks(warmRun); stepsSb.postDelayed(warmRun, 1000) }
@@ -383,7 +405,7 @@ class MainActivity : Activity() {
             sizeModel = modelId
             if (sizeScalable(modelId) && (sizeW <= 0 || sizeH <= 0)) { val p = sizeOf(modelId, ratioIdx); sizeW = p.first; sizeH = p.second }
             val (w, h) = curSize(modelId, ratioIdx)
-            sizeSb.visibility = if (sizeScalable(modelId)) View.VISIBLE else View.GONE; sizeSbH.visibility = sizeSb.visibility
+            sizeSb.visibility = if (sizeScalable(modelId)) View.VISIBLE else View.GONE; sizeSbH.visibility = if (locked) View.GONE else sizeSb.visibility
             if (sizeScalable(modelId)) syncSizeBars()
             sizeTv.text = if (modelId == "yue") tr(R.string.a_song_style_above_lyrics_below)
                 else "$w×$h"
@@ -403,15 +425,23 @@ class MainActivity : Activity() {
             if (this::memTv.isInitialized) memTv.visibility = if (modelId == "anima") View.VISIBLE else View.GONE
             val changed = loraModel != modelId
             loraModel = modelId; Advanced.kind = Advanced.kindOf(modelId); loraLabel()
+            buttons()
             if (changed) { negEt?.let { e -> val n = Advanced.negative; if (e.text.toString() != n) e.setText(n) }; extRefill?.invoke() }
             // MOSS-Image's tokenizer read from the moment it is chosen (seconds of parsing otherwise at the first picture)
             if (changed && modelId == "moss") MossText.warm(File(models.root, "moss_bundle/tok"))
             if (changed) warmHook?.invoke()
         }
         val (ratioRow, ratioAt) = chips(RATIOS.map { it.first }, ratioIdx) { ratioIdx = it
-            if (sizeScalable(modelId)) { val p = sizeOf(modelId, it); sizeW = p.first; sizeH = p.second; prefs.edit().putInt("size_w", sizeW).putInt("size_h", sizeH).apply() }
+            if (sizeScalable(modelId)) { val p = sizeOf(modelId, it); sizeW = p.first; sizeH = p.second; prefs.edit().putInt("size_w", sizeW).putInt("size_h", sizeH).apply(); keepRatio(p.first, p.second) }
             refresh() }
+        ratioNow = { ratioIdx }
         sizeMoved = { refresh() }
+        val lockSw = toggle(tr(R.string.opt_lock_ratio), locked) { want ->
+            locked = want; prefs.edit().putBoolean("lock_ratio", want).apply()
+            if (want) { val (w, h) = curSize(sizeModel, ratioIdx); keepRatio(w, h) }
+            refresh(); want
+        }.view
+        syncSizeBars(); refresh()
         // the model: one button, the model and its version ("Krea 2 · Turbo"); a tap picks the model, then the version when it has
         // more than one. In extended mode a fine-tune brought in is one of the versions, and named in place of the built-in one.
         var modelIdx = installed.indexOfFirst { it.id == modelId }.coerceAtLeast(0)
@@ -458,6 +488,8 @@ class MainActivity : Activity() {
             addView(countEt, LinearLayout.LayoutParams(px(70), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = px(8) })
             addView(button(tr(R.string.presets)) { if (!running) presets(promptEt) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(10) }) }
+        // a Kroma picture's settings back on the screen (also at the foot of the presets)
+        val fromPicture = button(tr(R.string.read_from_a_picture)) { if (!running) pickPictureSettings() }
         statusTv = text("", 13f)          // no time estimate before a run: it differed by phone and heat, and read as a promise
         bar = progress().apply { visibility = View.INVISIBLE }
         grid = BlockGrid(this, ACCENT, FIELD).apply { visibility = View.GONE; setPadding(0, px(6), 0, px(6)) }
@@ -467,7 +499,7 @@ class MainActivity : Activity() {
         askTv = note(tr(R.string.sending_the_log_helps_even)).apply {
             visibility = View.GONE; setTextColor(ACCENT); setOnClickListener { visibility = View.GONE; bugReport() } }
         img = ImageView(this).apply { adjustViewBounds = true }
-        songBtn = button(tr(R.string.play_the_song)) { toggleSong() }.apply { visibility = View.GONE }
+        val songBox = songPanel()
         reportTv = note(tr(R.string.report_this_picture), 12f).apply { visibility = View.GONE; paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG; setOnClickListener { reportPicture() } }
         goBtn = primary(tr(R.string.generate)) {
             if (!running && graph != null) { runGraph(); return@primary }
@@ -510,6 +542,7 @@ class MainActivity : Activity() {
                 return true
             }
         })
+        img.setOnClickListener { openViewer() }
         loraBtn = button("") { if (!running) loraDialog(promptEt) }; loraLabel()
         // Krea 2 / Anima: a start picture (img2img) and how much of it is redrawn: the steps before that are skipped, the picture noised to where they end
         imgStartBtn = button(startLabel()) {
@@ -522,14 +555,11 @@ class MainActivity : Activity() {
         maskBtn = button(if (imgMask().isFile) tr(R.string.mask_painted)
                          else tr(R.string.mask_none_the_whole_picture)) {
             if (!running) maskDialog() }
-        fitBtn = button(if (imgFit()) tr(R.string.mode_outpaint)
-                         else tr(R.string.mode_inpaint)) {
-            if (running) return@button
-            prefs.edit().putBoolean("img_fit", !imgFit()).apply(); route() }
-        denoiseBtn = button(tr(R.string.change_s).format(strengthOf(denoisePct()))) {
-            if (running) return@button
-            val o = listOf(30, 45, 60, 75, 90); prefs.edit().putInt("denoise", o[(o.indexOf(denoisePct()) + 1) % o.size]).apply(); route()
-        }
+        fitBtn = chips(listOf(tr(R.string.mode_in), tr(R.string.mode_out)), if (imgFit()) 1 else 0, quiet = true) {
+            if (!running) { prefs.edit().putBoolean("img_fit", it == 1).apply(); route() } }.first
+        val strengths = listOf(30, 45, 60, 75, 90).let { if (denoisePct() in it) it else (it + denoisePct()).sorted() }     // a read-back or older value stays on the list
+        denoiseBtn = dropdown(tr(R.string.change_title), strengths.map { strengthOf(it) }, strengths.indexOf(denoisePct())) {
+            if (!running) { prefs.edit().putInt("denoise", strengths[it]).apply(); route() } }.first
         // YuE2: the song's length as chips. "Auto": the model ends the song where its lyrics and score do (nudged only from about
         // three and a half minutes on, so a song it never ends cannot run the phone out of memory); a length: the model is nudged
         // to end near it (the model's soft end), cut with a fade only at 130% of it
@@ -544,11 +574,6 @@ class MainActivity : Activity() {
         // YuE2 makes a song: the screen keeps the style, the lyrics, the length, the seed and how many; the steps, the ratio and
         // the picture's own buttons go (loraLabel hides LoRA and the start image for it)
         val ratioLine = line(note(tr(R.string.aspect_ratio)), sizeTv)
-        audioMode = { on -> val v = if (on) View.GONE else View.VISIBLE
-            stepsTv.visibility = v; stepsSb.visibility = v; ratioLine.visibility = v; ratioRow.visibility = v
-            sizeSb.visibility = if (on || !sizeScalable(modelId)) View.GONE else View.VISIBLE; sizeSbH.visibility = sizeSb.visibility
-            countLabel.text = if (on) tr(R.string.songs) else tr(R.string.pictures) }
-        audioMode?.invoke(modelId == "yue")
         val share = button(tr(R.string.share)) { shareLast() }
         val up = button(tr(R.string.upscale_2)) { upscale() }
         // the picture on screen as the next run's start image (img2img) or, for Klein, its reference: no trip through the gallery picker
@@ -559,9 +584,23 @@ class MainActivity : Activity() {
                                 else tr(R.string.this_picture_is_the_start_image)) }
         }
         extraBtns = listOf(saveBtn, share, up, reuse); extraBtns.forEach { it.isEnabled = false }
+        val saveRow = row(saveBtn, share); val upRow = row(up, reuse)
+        audioMode = { on -> val v = if (on) View.GONE else View.VISIBLE
+            stepsTv.visibility = v; stepsSb.visibility = v; ratioLine.visibility = v; ratioRow.visibility = v; lockSw.visibility = v
+            sizeSb.visibility = if (on || !sizeScalable(modelId)) View.GONE else View.VISIBLE
+            sizeSbH.visibility = if (locked) View.GONE else sizeSb.visibility
+            // a song has no picture to save, share, enlarge or start from, nor settings to read from one
+            img.visibility = v; saveRow.visibility = v; upRow.visibility = v; fromPicture.visibility = v
+            countLabel.text = if (on) tr(R.string.songs) else tr(R.string.pictures)
+            songBox.visibility = if (on) View.VISIBLE else View.GONE
+            // on the song's screen the last song is in the player (not started); away from it nothing keeps playing
+            if (!on) songs.pause()
+            else if (songs.file == null) songDir(models.root).listFiles { x -> x.extension == "mp3" }?.maxByOrNull { it.lastModified() }?.let { loadSong(it) }
+            else songs.onChange?.invoke() }
+        audioMode?.invoke(modelId == "yue")
         pendingSeed?.let { seedEt.setText(it.toString()); pendingSeed = null; seedLook() }
         if (!models.has("upscale", chip!!)) up.visibility = View.GONE
-        statusTv.setTextColor(MUTED); refresh()
+        statusTv.setTextColor(MUTED); lastBitmap?.let { img.setImageBitmap(it) }; refresh()
         nextKind = "main"; show(column(*listOfNotNull(
             line(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     addView(ImageView(this@MainActivity).apply { setImageDrawable(packageManager.getApplicationIcon(packageName)) }, LinearLayout.LayoutParams(px(34), px(34)).apply { marginEnd = px(10) })
@@ -583,8 +622,8 @@ class MainActivity : Activity() {
                 addView(lenTv, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM).apply { leftMargin = px(14); bottomMargin = px(10) })
                 addView(trBtn, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply { rightMargin = px(10); bottomMargin = px(6) })
             }, lyricsBox, negBox).toTypedArray()),
-            card(stepsTv, stepsSb, line(field(seedEt), seedBtn), countRow, ratioLine, ratioRow, sizeSb, sizeSbH, loraBtn!!, imgStartBtn!!, startThumbs!!, denoiseBtn!!, maskBtn!!, fitBtn!!, yueLenBtn!!))),
-            *(if (nodeScreen) listOfNotNull(extendedDrawer()) else listOfNotNull(goBtn, memTv, if (Advanced.on && Advanced.showHeat) line(statusTv, tempTv) else statusTv, bar, songBtn!!, grid, img, lockTv, askTv, reportTv!!, pager, row(saveBtn, share), row(up, reuse), saveAllBtn, extendedDrawer().takeIf { Advanced.on })).toTypedArray()).toTypedArray()))
+            card(stepsTv, stepsSb, line(field(seedEt), seedBtn), countRow, fromPicture, ratioLine, ratioRow, lockSw, sizeSb, sizeSbH, loraBtn!!, imgStartBtn!!, startThumbs!!, denoiseBtn!!, maskBtn!!, fitBtn!!, yueLenBtn!!))),
+            *(if (nodeScreen) listOfNotNull(extendedDrawer()) else listOfNotNull(goBtn, memTv, if (Advanced.on && Advanced.showHeat) line(statusTv, tempTv) else statusTv, bar, songBox, grid, img, lockTv, askTv, reportTv!!, pager, saveRow, upRow, saveAllBtn, extendedDrawer().takeIf { Advanced.on })).toTypedArray()).toTypedArray()))
         if (!prefs.contains("auto_save")) askSaveMode()
     }
 
@@ -592,6 +631,11 @@ class MainActivity : Activity() {
     internal val nodeScreen get() = Advanced.on && Advanced.nodeGraph
     internal fun status(s: String) = runOnUiThread {
         statusTv.text = s
+        // the line under Generate is off the screen when the action was taken further up (reading a picture's settings): say it
+        // over the screen then. Not during a run, whose progress changes all the time. Looked at after the next layout.
+        val line = statusTv
+        if (!running && !nodeScreen && s.isNotEmpty()) line.post { if (line.text.toString() == s && !line.getGlobalVisibleRect(android.graphics.Rect())) banner(s) }
+        else hideBanner()
         if (nodeScreen && this::goBtn.isInitialized) {
             if (running) goBtn.text = if (s.isEmpty()) tr(R.string.stop) else tr(R.string.stop) + "  ·  " + s
             else if (s.isNotEmpty()) android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
@@ -608,6 +652,7 @@ class MainActivity : Activity() {
     private var idleAt = 0L
     override fun onResume() { super.onResume(); onScreen = true }
     override fun onPause() { super.onPause(); onScreen = false }
+    override fun onDestroy() { songs.onChange = null; songs.release(); super.onDestroy() }
     internal val tick = object : Runnable {
         override fun run() {
             val heatOn = Advanced.on && Advanced.showHeat && this@MainActivity::tempTv.isInitialized

@@ -45,6 +45,14 @@ object Sched {
         return s
     }
 
+    /** The schedule [sampler] runs on. As in ComfyUI, uni_pc takes the schedule of one step more and drops the sigma before
+     *  the last (KSampler's DISCARD_PENULTIMATE_SIGMA_SAMPLERS); every other sampler takes the schedule as it is. */
+    fun forSampler(sampler: String, steps: Int, shift: Double = 3.0, scheduler: String = "simple"): DoubleArray {
+        if (sampler != "uni_pc") return sigmas(steps, shift, scheduler)
+        val s = sigmas(steps + 1, shift, scheduler)
+        return DoubleArray(s.size - 1) { if (it < s.size - 2) s[it] else s[s.size - 1] }
+    }
+
     /** The inverse of the regularized incomplete beta function (scipy.stats.beta.ppf), by bisection. */
     fun betaPpf(q: Double, a: Double, b: Double): Double {
         if (q <= 0.0) return 0.0
@@ -85,12 +93,18 @@ object Sched {
 
 /**
  * One step of a flow-matching sampler, as ComfyUI does it, from the model's denoised estimate: "er_sde" (sample_er_sde, up to third
- * order), "euler", "euler_ancestral" (sample_euler_ancestral_RF, eta 1) and "dpmpp_2m". [sig] the sigmas (the last one 0), [i0] the
- * first step that runs (img2img starts part way: no history before it), [noise] fresh unit noise for the stochastic samplers.
+ * order), "euler", "euler_ancestral" (sample_euler_ancestral_RF, eta 1), "dpmpp_2m", "dpmpp_2m_sde" (midpoint, eta 1; the noise
+ * is a fresh draw each step, where ComfyUI draws it from a Brownian tree: the same distribution, other numbers),
+ * "res_multistep" (eta 0) and "uni_pc" (bh1, order up to 3; ComfyUI runs it on the flow model's x as it stands, and so does
+ * this). [sig] the sigmas (the last one 0; for uni_pc, those of [Sched.forSampler]), [i0] the first step that runs (img2img
+ * starts part way: no history before it), [noise] fresh unit noise for the stochastic samplers.
  * Shared by Anima and Krea 2, which turn their outputs into the denoised estimate first.
  */
-class FlowSampler(val name: String, private val sig: DoubleArray, private val i0: Int, private val noise: () -> FloatArray) {
+class FlowSampler(val name: String, private val sig: DoubleArray, private val i0: Int, private val noise: () -> FloatArray,
+                  private val shift: Double = 3.0) {
     private var oldDen: FloatArray? = null; private var oldDenD: FloatArray? = null
+    private var hLast = 0.0                                             // dpmpp_2m_sde: the previous step's length
+    private var uni: UniPC? = null
     private fun ns(x: Double) = x * (Math.exp(Math.pow(x, 0.3)) + 10.0)
     private fun halfLogSnr(s: Double) = -(Math.log(s) - Math.log1p(-s))
     // ER-SDE's ln(sigma / (1 - sigma)) is infinite at sigma 1, where Krea 2 Turbo's own schedule starts (Sched.sigmas keeps below it)
@@ -115,6 +129,33 @@ class FlowSampler(val name: String, private val sig: DoubleArray, private val i0
                         for (j in 0 until n) x[j] = ratio * x[j] + c * (w1 * den[j] - w0 * od[j]) }
                 }
             }
+            "res_multistep" -> {
+                val s = sig[i]; val sn = sig[i + 1]; val old = oldDen
+                if (sn == 0.0 || old == null) { val r = (sn / s).toFloat(); for (j in 0 until n) x[j] = den[j] + (x[j] - den[j]) * r }
+                else {
+                    // t = -ln sigma; the previous step ended where this one starts, so c2 = (t[i-1] - t) / h
+                    val t = -Math.log(s); val h = -Math.log(sn) - t; val c2 = (-Math.log(sig[i - 1]) - t) / h
+                    val phi1 = Math.expm1(-h) / -h; val phi2 = (phi1 - 1) / -h
+                    val b1 = phi1 - phi2 / c2; val b2 = phi2 / c2; val e = Math.exp(-h)
+                    for (j in 0 until n) x[j] = (e * x[j] + h * (b1 * den[j] + b2 * old[j])).toFloat()
+                }
+            }
+            "dpmpp_2m_sde" -> {
+                if (sig[i + 1] == 0.0) System.arraycopy(den, 0, x, 0, n)
+                else {
+                    // lambda = half the log SNR of a flow model, ln((1 - sigma) / sigma); at sigma 1 it is infinite, so the first
+                    // sigma is moved to the model's 1 - 1e-4 point (ComfyUI's offset_first_sigma_for_snr)
+                    val s = if (sig[i] >= 1.0) shift * 0.9999 / (1.0 + (shift - 1.0) * 0.9999) else sig[i]; val sn = sig[i + 1]
+                    val h = Math.log((1 - sn) / sn) - Math.log((1 - s) / s); val alpha = 1 - sn
+                    val keep = sn / s * Math.exp(-h); val take = alpha * -Math.expm1(-2 * h)
+                    val old = oldDen
+                    val corr = if (old == null) 0.0 else 0.5 * take / (hLast / h)
+                    val amp = sn * Math.sqrt(-Math.expm1(-2 * h)); val nz = noise()
+                    for (j in 0 until n) x[j] = (keep * x[j] + take * den[j] + (if (old == null) 0.0 else corr * (den[j] - old[j])) + nz[j] * amp).toFloat()
+                    hLast = h
+                }
+            }
+            "uni_pc" -> (uni ?: UniPC(sig, i0).also { uni = it }).step(x, den, i)
             "euler" -> { val r = (sig[i + 1] / sig[i]).toFloat(); for (j in 0 until n) x[j] = den[j] + (x[j] - den[j]) * r }
             else -> {   // er_sde
                 if (sig[i + 1] == 0.0) System.arraycopy(den, 0, x, 0, n)
@@ -149,4 +190,68 @@ class FlowSampler(val name: String, private val sig: DoubleArray, private val i0
         }
         oldDen = den
     }
+}
+
+/**
+ * ComfyUI's uni_pc (extra_samplers/uni_pc.py, from Wenliang Zhao's UniPC): multistep, data prediction, B(h) = h ("bh1"), order
+ * up to 3, lower orders at both ends. Written in x itself with lambda = -ln sigma (ComfyUI's own variable is x / sqrt(1 +
+ * sigma^2); the factor cancels). The model is run once a step, at the predicted point: that run first corrects the point it
+ * was predicted from ([base]), then serves as history for the next prediction. The last sigma, 0, is taken as 0.001 and the
+ * result divided by 0.999, as ComfyUI does.
+ */
+private class UniPC(private val sig: DoubleArray, private val i0: Int) {
+    private val steps = sig.size - 1 - i0
+    private val order = maxOf(1, minOf(3, steps - 1))
+    private var base = FloatArray(0)                                    // the corrected x at the last model run
+    private val past = ArrayList<Pair<Double, FloatArray>>()            // (sigma, denoised), the newest last
+    private fun t(i: Int) = if (sig[i] == 0.0) LAST else sig[i]
+    /** the order of the update that arrives at the run's [j]-th point (1 .. steps) */
+    private fun orderFor(j: Int) = if (j < order) j else minOf(order, steps + 1 - j)
+
+    fun step(x: FloatArray, den: FloatArray, i: Int) {
+        val j = i - i0
+        base = if (j == 0) x.copyOf() else update(t(i), orderFor(j), den)
+        past.add(t(i) to den.copyOf()); while (past.size > order) past.removeAt(0)
+        val next = update(t(i + 1), orderFor(j + 1), null)
+        if (sig[i + 1] == 0.0) for (k in x.indices) x[k] = (next[k] / (1 - LAST)).toFloat()
+        else System.arraycopy(next, 0, x, 0, x.size)
+    }
+
+    /** from [base] at the newest point of [past] to sigma [to] at order [p]; with [at] (the model's result there) the corrector,
+     *  without it the predictor */
+    private fun update(to: Double, p: Int, at: FloatArray?): FloatArray {
+        val (s0, m0) = past.last()
+        val h = Math.log(s0) - Math.log(to)
+        val rks = DoubleArray(p) { 1.0 }
+        for (k in 1 until p) rks[k - 1] = (Math.log(s0) - Math.log(past[past.size - 1 - k].first)) / h
+        val older = Array(p - 1) { past[past.size - 2 - it].second }
+        val hh = -h; val phi1 = Math.expm1(hh); val bh = hh
+        var hk = phi1 / hh - 1; var fact = 1.0
+        val r = Array(p) { row -> DoubleArray(p) { Math.pow(rks[it], row.toDouble()) } }
+        val b = DoubleArray(p)
+        for (k in 0 until p) { b[k] = hk * fact / bh; fact *= (k + 2); hk = hk / hh - 1 / fact }
+        // the weights of the history differences (D1[k] = (older[k] - m0) / rks[k]), and the corrector's of the new one
+        val rho: DoubleArray = if (at != null) { if (p == 1) doubleArrayOf(0.5) else solve(r, b, p) }
+                  else when { p <= 1 -> DoubleArray(0); p == 2 -> doubleArrayOf(0.5); else -> solve(r, b, p - 1) }
+        val ratio = to / s0
+        return FloatArray(m0.size) { c ->
+            var sum = 0.0
+            for (k in 0 until p - 1) sum += rho[k] * (older[k][c] - m0[c]) / rks[k]
+            if (at != null) sum += rho[p - 1] * (at[c] - m0[c])
+            (ratio * base[c] - phi1 * m0[c] - bh * sum).toFloat()
+        }
+    }
+
+    /** a x = b for the first [n] rows and columns (Gaussian elimination with pivoting; n is 3 at most) */
+    private fun solve(a: Array<DoubleArray>, b: DoubleArray, n: Int): DoubleArray {
+        val m = Array(n) { i -> DoubleArray(n + 1) { if (it < n) a[i][it] else b[i] } }
+        for (col in 0 until n) {
+            var pivot = col; for (row in col + 1 until n) if (abs(m[row][col]) > abs(m[pivot][col])) pivot = row
+            val tmp = m[col]; m[col] = m[pivot]; m[pivot] = tmp
+            for (row in 0 until n) if (row != col) { val f = m[row][col] / m[col][col]; for (k in col..n) m[row][k] -= f * m[col][k] }
+        }
+        return DoubleArray(n) { m[it][n] / m[it][it] }
+    }
+
+    private companion object { const val LAST = 0.001 }
 }

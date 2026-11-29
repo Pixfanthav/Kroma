@@ -96,7 +96,6 @@ class AnimaGen(
     // CONST flow matching with a time shift (3 is the model's own). Schedulers as ComfyUI has them: "simple" (the default, with
     // its offset first sigma), "karras" (rho 7 between the model's smallest and largest sigma) and "linear" (even steps in time).
     // The last entry is 0.
-    private fun sigmas(steps: Int, shift: Double = 3.0, scheduler: String = "simple") = Sched.sigmas(steps, shift, scheduler)
     private fun ns(x: Double) = x * (Math.exp(Math.pow(x, 0.3)) + 10.0)
     private fun halfLogSnr(s: Double) = -(Math.log(s) - Math.log1p(-s))
 
@@ -131,7 +130,7 @@ class AnimaGen(
 
         // The modulations ([Adaln]) take 2-3 s on the CPU: they are computed while the blocks open, and
         // kept for the next picture with the same steps, LoRA and strength.
-        val sig = sigmas(steps, tune.shift, tune.scheduler)
+        val sig = Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
         // a checkpoint converted for the engine (kconv) brings its own modulation weights: a fine-tune changes them too
         // the engine's files: a fine-tune the user converted (Custom, extended mode), or the bundle's own
         val engDir = Custom.engineDir(bundle.parentFile!!, "anima")?.also { log("  model: ${it.parentFile?.name}") } ?: File(bundle, "engine")
@@ -202,7 +201,7 @@ class AnimaGen(
             // inpaint: outside the mask the picture is put back, noised to the step's sigma, before every model call; and at the end
             // (Differential Diffusion, as in KreaGen: a cell is redrawn once its mask reaches the step's sigma)
             fun keepOut(s: Float) { if (n0 != null) { val hw = mask!!.size; for (j in 0 until LAT) { val m = mask[j % hw]; if (m <= 0f || m < s) x[j] = s * n0[j] + (1 - s) * init!![j] } } }
-            val sampler = FlowSampler(tune.sampler, sig, i0, ::noise)
+            val sampler = FlowSampler(tune.sampler, sig, i0, ::noise, tune.shift)
             for (i in i0 until steps) {
                 if (stop()) break
                 val t0 = System.currentTimeMillis(); val e0 = tExec
@@ -246,7 +245,9 @@ class AnimaGen(
             List(steps) { LinkedHashMap<String, FloatArray>().apply { for (k in modNames(blocks)) put(k, FloatArray(if (k == "final_mod") 2 * d else 9 * d).also { fb.get(it) }) } as Map<String, FloatArray> }
         }.getOrNull()
         private fun modsKey(adDir: File, steps: Int, tune: Advanced.Tuning, loraLib: File?, st: Float) =
-            "${adDir.absolutePath}|${File(adDir, "adaln.f16").lastModified()}|$steps|${tune.shift}|${tune.scheduler}|${loraLib?.absolutePath}|${loraLib?.let { File(it, "info.json").lastModified() }}|$st"
+            "${adDir.absolutePath}|${File(adDir, "adaln.f16").lastModified()}|$steps|${tune.shift}|${tune.scheduler}|${loraLib?.absolutePath}|${loraLib?.let { File(it, "info.json").lastModified() }}|$st" +
+                // uni_pc runs on other sigmas for the same steps and scheduler (Sched.forSampler): its vectors are its own
+                (if (tune.sampler == "uni_pc") "|uni_pc" else "")
         private fun modsFile(adir: File, key: String) = File(File(adir, "mods_cache"), java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".f32")
         private var warming: Thread? = null
         /** The modulations of [steps] at the chosen schedule computed ahead and kept on disk, from the moment Anima is chosen or its steps or
@@ -262,7 +263,7 @@ class AnimaGen(
             synchronized(this) { val prev = warming
                 warming = Thread({ prev?.join(); if (file.isFile) return@Thread
                     val t = System.currentTimeMillis()
-                    runCatching { val sig = Sched.sigmas(steps, tune.shift, tune.scheduler); val m = Adaln(adDir, null, 1f).compute(FloatArray(steps) { sig[it].toFloat() })
+                    runCatching { val sig = Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler); val m = Adaln(adDir, null, 1f).compute(FloatArray(steps) { sig[it].toFloat() })
                         modsCache = key to m; writeMods(file, m) }
                         .onSuccess { log("modulations ahead: $steps steps, ${tune.scheduler} shift ${tune.shift} · ${(System.currentTimeMillis() - t) / 1000.0}s") }
                         .onFailure { log("modulations ahead failed: ${it.message}") } }, "adaln-ahead").apply { isDaemon = true; start() } }

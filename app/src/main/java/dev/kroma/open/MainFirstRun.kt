@@ -113,7 +113,7 @@ internal fun MainActivity.notices() {
         body(asset("FLUX_NC_LICENSE.txt")),
         head(tr(R.string.plamo_community_license_translation)),
         body(asset("PLAMO_LICENSE.txt")),
-        head("Third-party software (MIT, BSD-3, Apache-2.0, CC BY-NC)"), body(asset("THIRD_PARTY.txt")),
+        head("Third-party software (GPL-3.0, MIT, BSD-3, Apache-2.0, CC BY-NC)"), body(asset("THIRD_PARTY.txt")),
         // ONNX Runtime's notice file is 330 KB: read only when asked
         primary("ONNX Runtime third-party notices") { Thread { val t = asset("ONNXRUNTIME_NOTICES.txt")
             runOnUiThread { AlertDialog.Builder(this).setView(ScrollView(this).apply { setBackgroundColor(BG); addView(body(t)) }).setPositiveButton("OK", null).show() } }.start() })

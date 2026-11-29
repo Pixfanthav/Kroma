@@ -152,7 +152,7 @@ class KreaGen(
         // schedule (extended mode) has them computed for its sigmas from tpath.bf16
         val own = tune == null || tune.scheduler == "krea"
         val sig = if (own) org.json.JSONArray(File(kdir, "sigmas_$steps.json").readText()).let { a -> DoubleArray(a.length()) { a.getDouble(it) } }
-                  else Sched.sigmas(steps, tune!!.shift, tune.scheduler)
+                  else Sched.forSampler(tune!!.sampler, steps, tune.shift, tune.scheduler)
         val st = sig.size - 1                                             // the steps that run (the "beta" schedule can drop one)
         var tvecAll: FloatArray; var tAll: FloatArray
         if (own) { tvecAll = readF32(File(kdir, "tvec_$steps.bin")); tAll = readF32(File(kdir, "t_$steps.bin")) }
@@ -216,7 +216,7 @@ class KreaGen(
             // extended mode: another sampler, or guidance (the model run again on the negative prompt, engine only)
             val i0 = if (init != null) from else 0
             val plain = tune == null || (tune.sampler == "euler" && !tune.usesCfg)
-            val sampler = if (plain) null else FlowSampler(tune!!.sampler, sig, i0) { FloatArray(LAT) { rng.nextGaussian().toFloat() } }
+            val sampler = if (plain) null else FlowSampler(tune!!.sampler, sig, i0, { FloatArray(LAT) { rng.nextGaussian().toFloat() } }, tune.shift)
             val neg = if (tune != null && tune.usesCfg) encodeCond(tune.negative, qtok).let { (c, n) -> fuse(c, n) to n } else null
             /** the engine's velocity for this step's patches with another text (the negative prompt) */
             fun velocityWith(p: FloatArray, tx: FloatArray, sx: Int, i: Int): FloatArray {

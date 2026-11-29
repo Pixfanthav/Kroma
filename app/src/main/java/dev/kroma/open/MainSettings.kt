@@ -65,7 +65,7 @@ internal fun MainActivity.storageCard(): View {
         .setMessage(gbs(b)).setPositiveButton(tr(R.string.delete)) { _, _ -> what() }.setNegativeButton(tr(R.string.cancel), null).show() }
     lateinit var fill: () -> Unit
     fun row(label: String, b: Long, onTap: () -> Unit) = TextView(this).apply {
-        text = "$label\n${gbs(b)}"; textSize = 14f; setPadding(px(14), px(11), px(14), px(11)); setTextColor(INK); background = round(FIELD, 12)
+        text = "$label\n${gbs(b)}"; textSize = 14f; setPadding(px(14), px(11), px(14), px(11)); setTextColor(INK); background = ripple(round(FIELD, 12), 12)
         setOnClickListener { if (!running) onTap() } }
     fill = {
         list.removeAllViews(); head.text = tr(R.string.searching)
@@ -120,20 +120,14 @@ internal fun MainActivity.storageCard(): View {
 
 internal fun MainActivity.settings() {
     var dlg: AlertDialog? = null
-    lateinit var adult: Button
-    fun label() { adult.text = if (prefs.getBoolean("adult", false)) tr(R.string.adult_content_on)
-                               else tr(R.string.adult_content_off) }
-    adult = button("") {
-        val on = prefs.getBoolean("adult", false)
-        if (on || prefs.getBoolean("adult_checked", false)) { prefs.edit().putBoolean("adult", !on).apply(); Logs.add("adult setting ${!on}"); label(); releaseBlurred() }
-        else adultDialog { label(); releaseBlurred() }
+    // turning it on for the first time asks first (birth year and a confirmation): the switch stays off until that is done
+    lateinit var adult: Toggle
+    adult = toggle(tr(R.string.opt_adult), prefs.getBoolean("adult", false)) { want ->
+        if (!want || prefs.getBoolean("adult_checked", false)) { prefs.edit().putBoolean("adult", want).apply(); Logs.add("adult setting $want"); releaseBlurred(); want }
+        else { adultDialog { adult.set(true); releaseBlurred() }; false }
     }
-    label()
     // off by default: a picture is looked at first and saved with the Save button
-    lateinit var auto: Button
-    fun autoLabel() { auto.text = tr(if (prefs.getBoolean("auto_save", false)) R.string.auto_save_on else R.string.auto_save_off) }
-    auto = button("") { prefs.edit().putBoolean("auto_save", !prefs.getBoolean("auto_save", false)).apply(); autoLabel() }
-    autoLabel()
+    val auto = toggle(tr(R.string.opt_auto_save), prefs.getBoolean("auto_save", false)) { prefs.edit().putBoolean("auto_save", it).apply(); it }
     // language: the phone's, or one picked here. The screen is rebuilt at once; not while something is running.
     // (no "system" chip: the first screen always picks one, and a phone language the app lacks fell back to English anyway)
     val langs = listOf("en", "ko", "zh", "zh-TW", "ja", "ru", "es", "pt-BR")
@@ -143,20 +137,28 @@ internal fun MainActivity.settings() {
     }
     // the stack spaces its children itself, so the edition without the setting leaves it out of the list rather than out of the view
     // the advanced mode: switching it rebuilds the main screen, so the badge appears or goes at once
-    val advBtn = button(tr(if (Advanced.on) R.string.advanced_on else R.string.advanced_off)) {
-        if (running) return@button
-        Advanced.on = !Advanced.on; Logs.add("advanced mode ${Advanced.on}"); dlg?.dismiss(); route()
+    val adv = toggle(tr(R.string.opt_extended), Advanced.on) { want ->
+        if (running) Advanced.on
+        else { Advanced.on = want; Logs.add("advanced mode $want"); dlg?.dismiss(); route(); want }
     }
     // the diagnosis log in Settings, not in the extended mode: anyone whose pictures come out broken should be able to turn it on
-    lateinit var diagBtn: Button
-    fun diagLabel() { diagBtn.text = if (Advanced.diagLog) tr(R.string.diagnosis_log_on_slower_for_a) else tr(R.string.diagnosis_log_off) }
-    diagBtn = button("") { Advanced.diagLog = !Advanced.diagLog; diagLabel() }; diagLabel()
-    val box = column(*listOfNotNull(note(tr(R.string.language)), langRow, auto, adult.takeIf { BuildConfig.ADULT_OPTION }, advBtn,
-        button(tr(R.string.send_the_log)) { bugReport() },
-        diagBtn,
+    // its name, and under it in small print what it is for
+    val diag = toggle(tr(R.string.opt_diag), Advanced.diagLog) { Advanced.diagLog = it; it }
+    diag.view.text = android.text.SpannableStringBuilder(tr(R.string.opt_diag)).apply {
+        val at = length; append("\n").append(tr(R.string.opt_diag_hint))
+        setSpan(android.text.style.RelativeSizeSpan(0.8f), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.ForegroundColorSpan(MUTED), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    // the switch and "send the log" together at the foot: they are used one after the other
+    val box = column(*listOfNotNull(note(tr(R.string.language)), langRow, auto.view, adult.view.takeIf { BuildConfig.ADULT_OPTION }, adv.view,
+        button(tr(R.string.models)) { if (!running) { dlg?.dismiss(); setup() } },
         button(tr(R.string.license_and_notices)) { notices() },
-        button(tr(R.string.models)) { if (!running) { dlg?.dismiss(); setup() } }).toTypedArray())
+        note(tr(R.string.when_something_is_wrong)), diag.view,
+        button(tr(R.string.send_the_log)) { bugReport() }).toTypedArray())
     dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(column(text(tr(R.string.settings), 20f, true), box).apply { setBackgroundColor(BG) }) }).setPositiveButton("OK", null).show()
+    // the system's grey strip under the buttons in the app's own colour
+    dlg?.window?.setBackgroundDrawable(round(BG, 20))
+    dlg?.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(ACCENT)
 }
 
 /**
@@ -185,7 +187,9 @@ internal fun MainActivity.presets(promptEt: EditText) {
         if (o.has("negative") && Advanced.on) Advanced.negative = o.optString("negative")
         if (o.has("model")) {
             val m = o.optString("model")
+            // the size sliders' saved size would win over the preset's ratio (curSize): cleared, so the ratio's own size is taken
             e.putString("model", m).putInt("steps", o.optInt("steps", 8)).putString("ratio_name", o.optString("ratio", "2:3")).putInt("count", o.optInt("count", 1))
+                .remove("size_w").remove("size_h").remove("lock_r")
             o.optJSONArray("loras")?.let { arr2 -> setLoraList(m, (0 until arr2.length()).map { i2 -> arr2.getJSONObject(i2).let { j2 -> j2.getString("name") to j2.optInt("pct", 100) } }) }
                 ?: o.optString("lora").takeIf { it.isNotEmpty() }?.let { setLoraList(m, listOf(it to o.optInt("lora_pct", 100))) }
             if (Advanced.on && o.has("finetune")) Advanced.setCustom(m, o.optString("finetune"))
@@ -198,8 +202,7 @@ internal fun MainActivity.presets(promptEt: EditText) {
         AlertDialog.Builder(this@presets).setTitle(tr(R.string.delete_from_this_phone, n)).setPositiveButton(tr(R.string.delete)) { _, _ ->
             arr.remove(i); prefs.edit().putString(key, arr.toString()).apply(); dlg?.dismiss(); presets(promptEt) }.setNegativeButton(tr(R.string.cancel), null).show(); true } }) }
     if (names.isEmpty()) box.put(note(tr(R.string.none_saved_yet)))
-    box.put(button(tr(R.string.read_from_a_picture)) {
-        dlg?.dismiss(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png"), MainActivity.PICK_META) })
+    box.put(button(tr(R.string.read_from_a_picture)) { dlg?.dismiss(); pickPictureSettings() })
     box.put(primary(tr(R.string.save_the_current_one)) {
         val nameEt = field(EditText(this).apply { hint = tr(R.string.name); setSingleLine() })
         AlertDialog.Builder(this).setView(column(nameEt)).setPositiveButton("OK") { _, _ ->
@@ -219,6 +222,10 @@ internal fun MainActivity.presets(promptEt: EditText) {
     dlg.window?.setBackgroundDrawable(round(CARD, 20))
 }
 
+/** the system's file picker for a Kroma PNG; its settings come back through onActivityResult (PICK_META) */
+internal fun MainActivity.pickPictureSettings() =
+    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png"), MainActivity.PICK_META)
+
 /** Extended mode: the negative prompt under the prompt (used when CFG is above 1, which the extended settings set). */
 internal fun MainActivity.negativeBox() = field(EditText(this).apply { negEt = this
     hint = tr(R.string.negative_prompt_used_when_cfg_1)
@@ -232,9 +239,10 @@ internal fun MainActivity.negativeBox() = field(EditText(this).apply { negEt = t
 internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     Advanced.kind = Advanced.kindOf(loraModel)
     val samplers = Advanced.samplers()
-    val (samplerRow, _) = chips(samplers.map { samplerLabel(it) }, samplers.indexOf(Advanced.sampler), quiet = true, perRow = 2) { Advanced.sampler = samplers[it] }
+    // as lists that open from one row each: chips filled the screen once there were more than a few
+    val samplerRow = dropdown(tr(R.string.adv_sampler), samplers.map { samplerLabel(it) }, samplers.indexOf(Advanced.sampler), samplers.map { Advanced.samplerHint(it) }) { Advanced.sampler = samplers[it] }.first
     val scheds = Advanced.schedulers()
-    val (schedRow, _) = chips(scheds.map { Advanced.schedLabel(it) }, scheds.indexOf(Advanced.scheduler), quiet = true, perRow = 3) { Advanced.scheduler = scheds[it] }
+    val schedRow = dropdown(tr(R.string.adv_scheduler), scheds.map { Advanced.schedLabel(it) }, scheds.indexOf(Advanced.scheduler)) { Advanced.scheduler = scheds[it] }.first
     // a slider with a label that shows its value: v = from + step * position
     fun slider(label: (Float) -> String, from: Float, step: Float, count: Int, now: Float, save: (Float) -> Unit): Pair<TextView, SeekBar> {
         val tv = note(label(now))
@@ -248,16 +256,9 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     }
     val (shiftTv, shiftSb) = slider({ tr(R.string.adv_shift, "%.1f".format(it)) }, 1f, 0.5f, 18, Advanced.shift) { Advanced.shift = it }
     val (cfgTv, cfgSb) = slider({ tr(R.string.adv_cfg, "%.1f".format(it)) }, 1f, 0.5f, 18, Advanced.cfg) { Advanced.cfg = it }
-    lateinit var heatBtn: Button
-    fun heatLabel() { heatBtn.text = if (Advanced.showHeat) tr(R.string.temperatures_shown)
-                                      else tr(R.string.temperatures_hidden) }
-    heatBtn = button("") { Advanced.showHeat = !Advanced.showHeat; heatLabel(); if (!running) route() }; heatLabel()
-    lateinit var stopBtn: Button
-    fun stopLabel() { stopBtn.text = if (Advanced.stopBlock) tr(R.string.stop_after_the_current_block_the)
-                      else tr(R.string.stop_at_the_end_of_the) }
-    stopBtn = button("") { Advanced.stopBlock = !Advanced.stopBlock; stopLabel() }; stopLabel()
-    val graphBtn = button(if (Advanced.nodeGraph) tr(R.string.node_graph_on)
-                          else tr(R.string.node_graph_off)) { if (!running) { Advanced.nodeGraph = !Advanced.nodeGraph; route() } }
+    val heatBtn = toggle(tr(R.string.opt_temps), Advanced.showHeat) { Advanced.showHeat = it; if (!running) route(); it }.view
+    val stopBtn = toggle(tr(R.string.opt_stop_block), Advanced.stopBlock) { Advanced.stopBlock = it; it }.view
+    val graphBtn = toggle(tr(R.string.opt_node_graph), Advanced.nodeGraph) { want -> if (running) Advanced.nodeGraph else { Advanced.nodeGraph = want; route(); want } }.view
     // YuE2 makes songs with its own fixed sampling: nothing here applies to it
     if (loraModel == "yue")
         return column(note(tr(R.string.this_model_samples_in_its_own)),
@@ -271,7 +272,7 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
             else -> note(tr(R.string.these_apply_to_anima_a_turbo))
         },
         // Klein and SDXL run their own sampling loops: only CFG and the negative apply to them
-        *(if (ownLoop) emptyArray<View>() else arrayOf(note(tr(R.string.adv_sampler)), samplerRow, note(tr(R.string.adv_scheduler)), schedRow, shiftTv, shiftSb)),
+        *(if (ownLoop) emptyArray<View>() else arrayOf(samplerRow, schedRow, shiftTv, shiftSb)),
         graphBtn, cfgTv, cfgSb, note(tr(R.string.adv_cfg_help)), heatBtn, stopBtn,
         button(tr(R.string.adv_reset)) {
             Advanced.resetSampling()
@@ -352,7 +353,8 @@ internal fun MainActivity.bugReport() {
 internal fun samplerLabel(n: String) = when (n) {
     "turbo8" -> tr(R.string.turbo_8_steps)
     "turbo4" -> tr(R.string.turbo_4_steps)
-    "er_sde" -> "ER-SDE"; "euler" -> "Euler"; "euler_ancestral" -> "Euler a"; "dpmpp_2m" -> "DPM++ 2M"; else -> n
+    "er_sde" -> "ER-SDE"; "euler" -> "Euler"; "euler_ancestral" -> "Euler a"; "dpmpp_2m" -> "DPM++ 2M"
+    "dpmpp_2m_sde" -> "DPM++ 2M SDE"; "res_multistep" -> "Res multistep"; "uni_pc" -> "UniPC"; else -> n
 }
 
 /**
@@ -370,7 +372,7 @@ internal fun MainActivity.applyPictureMeta(text: String) {
     if (m.isNotEmpty()) { e.putString("model", m); got.add(m) }
     (o.optString("prompt_original").ifEmpty { o.optString("prompt") }).takeIf { it.isNotEmpty() }?.let { e.putString("prompt", it); got.add("prompt") }
     if (o.has("steps")) { e.putInt("steps", o.optInt("steps")); got.add("steps") }
-    if (o.has("width") && o.has("height")) { e.putInt("size_w", o.optInt("width")).putInt("size_h", o.optInt("height")); got.add("${o.optInt("width")}x${o.optInt("height")}") }
+    if (o.has("width") && o.has("height")) { e.putInt("size_w", o.optInt("width")).putInt("size_h", o.optInt("height")).remove("lock_r"); got.add("${o.optInt("width")}x${o.optInt("height")}") }
     e.apply()
     if (m.isNotEmpty()) o.optJSONArray("loras")?.let { a -> setLoraList(m, (0 until a.length()).map { i -> a.getJSONObject(i).let { j -> j.getString("name") to j.optInt("pct", 100) } }); got.add("LoRA") }
         ?: o.optString("lora").takeIf { it.isNotEmpty() && m.isNotEmpty() }?.let { setLoraList(m, listOf(it to (o.optDouble("lora_strength", 100.0)).toInt())); got.add("LoRA") }

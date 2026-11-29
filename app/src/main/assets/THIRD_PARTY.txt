@@ -9,6 +9,9 @@ come with the app or that the app downloads. The models' own licenses and notice
      code inside it are in ONNXRUNTIME_NOTICES.txt (its ThirdPartyNotices.txt, shown under its own heading in the license screen).
    - llama.cpp and ggml (libllamacomp.so, libggml*.so): Copyright (c) 2023-2026 The ggml authors, MIT.
    - yue2.cpp (libyuesynth.so): Copyright (c) 2023-2026 The yue2.cpp authors, MIT.
+   - Code in the app follows ComfyUI's (https://github.com/comfyanonymous/ComfyUI), GPL-3.0, Copyright the ComfyUI authors: the samplers and noise
+     schedules, and Anima's position table among the places the source comments name. Its "uni_pc" sampler, which Kroma's follows, is in turn
+     taken and modified from UniPC (Wenliang Zhao and others, https://github.com/wl-zhao/UniPC).
    - AndroidX Core and the AndroidX libraries it needs, the Kotlin standard library, kotlinx.coroutines: Copyright The Android Open Source Project /
      JetBrains s.r.o. and Kotlin contributors, Apache-2.0.
    - The Kroma engine (libkengine.so, libkblock.so, libkconv.so and the DSP libraries libkengine_skel_v*.so): Kroma's own code, GPL-3.0 with the

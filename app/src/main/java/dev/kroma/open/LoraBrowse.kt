@@ -24,7 +24,7 @@ object LoraBrowse {
 
     /** the sampler names sites write, as the app's */
     private fun sampler(s: String) = when (s.trim().lowercase().replace(' ', '_')) {
-        "er_sde", "er-sde" -> "er_sde"; "euler_a", "euler_ancestral" -> "euler_ancestral"; "euler" -> "euler"; "dpm++_2m", "dpmpp_2m" -> "dpmpp_2m"; else -> null }
+        "er_sde", "er-sde" -> "er_sde"; "dpm++_2m_sde", "dpmpp_2m_sde" -> "dpmpp_2m_sde"; "res_multistep" -> "res_multistep"; "unipc", "uni_pc" -> "uni_pc"; "euler_a", "euler_ancestral" -> "euler_ancestral"; "euler" -> "euler"; "dpm++_2m", "dpmpp_2m" -> "dpmpp_2m"; else -> null }
     /** the most used sampler and scheduler, and the median CFG and steps, of a version's sample pictures (their generation data) */
     fun metaDefaults(v: JSONObject): Advanced.Defaults? {
         val im = v.optJSONArray("images") ?: return null
