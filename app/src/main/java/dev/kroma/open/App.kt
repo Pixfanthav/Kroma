@@ -69,13 +69,14 @@ fun tr(en: String, ko: String, zh: String? = null, ja: String? = null, ru: Strin
 enum class Chip(val tag: String, val arch: String, val socs: Map<String, String>, val tested: Set<String>) {
     // 8 Gen 1 (v69) is left out of this release: its engine runs but the numbers came out wrong on one phone, not fixed;
     // libkengine_skel_v69.so is not in the APK and the chip is not detected (the "not supported" screen)
-    // 8s Gen 3 (SM8635), 7+ Gen 3 (SM7675) and 8s Gen 4 (SM8735) are v73 by number but carry a smaller NPU:
-    // possibly too little VTCM for the engine's 8 MB or no fp16 in the HMX. Not listed
-    // until a phone's diagnosis (Logs.report: VTCM, HMX self-test) says what is missing; [CUT] names them with the reason.
+    // 8s Gen 3 (SM8635), 7+ Gen 3 (SM7675) and 8s Gen 4 (SM8735) are v73 by number but carry a smaller NPU (less VTCM, and no fp16
+    // in the 8s Gen 4's HMX): listed as [SMALL73] below, Anima only, until phones' diagnoses (Logs.report: VTCM, HMX self-tests) say more
     GEN2("8gen2", "v73", linkedMapOf("SM8550" to "Snapdragon 8 Gen 2"), setOf("SM8550")),
     GEN3("8gen3", "v75", linkedMapOf("SM8650" to "Snapdragon 8 Gen 3"), setOf("SM8650")),
     ELITE("8elite", "v79", linkedMapOf("SM8750" to "Snapdragon 8 Elite"), setOf("SM8750")),
-    ELITE5("8elite_gen5", "v81", linkedMapOf("SM8850" to "Snapdragon 8 Elite Gen 5"), setOf("SM8850")),
+    // 8 Gen 5 (SM8845): the same v81 NPU (HMX 1, HVX 8, fp16) with half the scalar units; its VTCM is not in Qualcomm's brief.
+    // Elite Gen 5's downloads and engine, untried (shown as beta): a VTCM under 8 MB shows in the diagnosis and the log
+    ELITE5("8elite_gen5", "v81", linkedMapOf("SM8850" to "Snapdragon 8 Elite Gen 5", "SM8845" to "Snapdragon 8 Gen 5"), setOf("SM8850")),
     // the cut-down v73s (8s Gen 3, 8s Gen 4, 7+ Gen 3): 8 Gen 2's downloads and engine, Anima only and untried: the engine asks
     // for 4 MB of VTCM where the chip has less than 8 and sizes the blocks' tiles to it; whatever is laid out for 8 MB says so and stops.
     // No fp16 in the HMX, if that is so on a phone, fails the self-test and the log says it

@@ -39,7 +39,7 @@ import dev.kroma.open.MainActivity.Companion.PICK_MODEL
 import dev.kroma.open.MainActivity.Companion.REPO_URL
 import dev.kroma.open.MainActivity.Companion.modelName
 
-/* MainActivity: settings, the extended mode panel, presets, the adult option and the bug report (moved out of MainActivity.kt unchanged) */
+/* MainActivity: settings, the extended mode panel, presets, the adult option and the bug report */
 
 /** First start: every picture straight to the gallery, or each one looked at first and saved with Save. Settings changes it later. */
 internal fun MainActivity.askSaveMode() {
@@ -72,7 +72,7 @@ internal fun MainActivity.storageCard(): View {
         thread {
             // (section title, rows) gathered off the UI thread: sizing a 23 GB folder walks its files
             val secs = ArrayList<Pair<String, List<Triple<String, Long, () -> Unit>>>>()
-            val custom = Custom.list(models.root).map { m ->
+            val custom = Custom.list(models.root).filter { !it.i8copy || Advanced.on }.map { m ->
                 val b = size(m.dir); val using = Advanced.custom(m.kind) == m.name
                 Triple("${m.name}  ·  ${ModelKind.family(m.kind)}" + if (using) "  ·  " + tr(R.string.in_use_2) else "", b, {
                     AlertDialog.Builder(this).setTitle(m.name).setItems(arrayOf(
@@ -83,6 +83,18 @@ internal fun MainActivity.storageCard(): View {
                     }.show(); Unit })
             }
             if (custom.isNotEmpty()) secs.add((tr(R.string.imported_models) + (if (!Advanced.on) "  ·  " + tr(R.string.used_in_extended_mode) else "")) to custom)
+            // the INT8 copies, a basic feature: their own section in any mode (use, back to the built-in one, delete)
+            val i8 = Custom.list(models.root).filter { it.i8copy }.map { m ->
+                val b = size(m.dir); val using = Advanced.custom(m.kind) == m.name
+                Triple("${ModelKind.family(m.kind)}  ·  INT8" + if (using) "  ·  " + tr(R.string.in_use_2) else "", b, {
+                    AlertDialog.Builder(this).setTitle("${ModelKind.family(m.kind)}  ·  INT8").setItems(arrayOf(
+                        if (using) tr(R.string.use_the_built_in_model) else tr(R.string.use_this_model),
+                        tr(R.string.delete))) { _, i ->
+                        if (i == 0) { Advanced.setCustom(m.kind, if (using) "" else m.name); fill() }
+                        else ask(m.name, b) { if (using) Advanced.setCustom(m.kind, ""); m.dir.deleteRecursively(); Logs.add("model deleted"); fill() }
+                    }.show(); Unit })
+            }
+            if (!Advanced.on && i8.isNotEmpty()) secs.add("INT8" to i8)
             for (k in ModelKind.entries.filter { it != ModelKind.YUE }) {
                 val kind = k.id
                 val ls = loras(kind).map { d -> val b = size(d)
@@ -114,8 +126,10 @@ internal fun MainActivity.storageCard(): View {
         }
     }
     fill()
+    // the INT8 copy of a downloaded model: a basic feature (half the size, faster), so here and not in the extended settings
     return card(note(tr(R.string.imported_models_loras_and_other_files)), head, list,
-        note(tr(R.string.tap_an_item_to_use_or)))
+        note(tr(R.string.tap_an_item_to_use_or)),
+        button(tr(R.string.int8_copy_of_a_downloaded_model)) { if (!running) pickI8Source() })
 }
 
 internal fun MainActivity.settings() {
@@ -155,7 +169,11 @@ internal fun MainActivity.settings() {
         button(tr(R.string.license_and_notices)) { notices() },
         note(tr(R.string.when_something_is_wrong)), diag.view,
         button(tr(R.string.send_the_log)) { bugReport() }).toTypedArray())
-    dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(column(text(tr(R.string.settings), 20f, true), box).apply { setBackgroundColor(BG) }) }).setPositiveButton("OK", null).show()
+    // the app's version small and grey beside the title, to quote in a report (on the same baseline as "Settings")
+    val title = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL
+        addView(text(tr(R.string.settings), 20f, true))
+        addView(note("Kroma ${BuildConfig.VERSION_NAME}", 12f).apply { setPadding((8 * resources.displayMetrics.density).toInt(), 0, 0, 0) }) }
+    dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(column(title, box).apply { setBackgroundColor(BG) }) }).setPositiveButton("OK", null).show()
     // the system's grey strip under the buttons in the app's own colour
     dlg?.window?.setBackgroundDrawable(round(BG, 20))
     dlg?.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(ACCENT)
@@ -183,7 +201,8 @@ internal fun MainActivity.presets(promptEt: EditText) {
     names.forEachIndexed { i, n -> box.put(button(n) {
         val o = arr.getJSONObject(i); dlg?.dismiss()
         val e = prefs.edit()
-        if (o.has("prompt")) e.putString("prompt", o.optString("prompt")) else e.putString("prompt", promptEt.text.toString())
+        val pkey = promptKey(o.optString("model", prefs.getString("model", "") ?: ""))
+        if (o.has("prompt")) e.putString(pkey, o.optString("prompt")) else e.putString(pkey, promptEt.text.toString())
         if (o.has("negative") && Advanced.on) Advanced.negative = o.optString("negative")
         if (o.has("model")) {
             val m = o.optString("model")
@@ -256,6 +275,8 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     }
     val (shiftTv, shiftSb) = slider({ tr(R.string.adv_shift, "%.1f".format(it)) }, 1f, 0.5f, 18, Advanced.shift) { Advanced.shift = it }
     val (cfgTv, cfgSb) = slider({ tr(R.string.adv_cfg, "%.1f".format(it)) }, 1f, 0.5f, 18, Advanced.cfg) { Advanced.cfg = it }
+    // side by side, each under its own value
+    fun half(tv: TextView, sb: SeekBar) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tv.setPadding(px(14), 0, 0, px(6)); addView(tv); addView(sb) }
     val heatBtn = toggle(tr(R.string.opt_temps), Advanced.showHeat) { Advanced.showHeat = it; if (!running) route(); it }.view
     val stopBtn = toggle(tr(R.string.opt_stop_block), Advanced.stopBlock) { Advanced.stopBlock = it; it }.view
     val graphBtn = toggle(tr(R.string.opt_node_graph), Advanced.nodeGraph) { want -> if (running) Advanced.nodeGraph else { Advanced.nodeGraph = want; route(); want } }.view
@@ -272,8 +293,8 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
             else -> note(tr(R.string.these_apply_to_anima_a_turbo))
         },
         // Klein and SDXL run their own sampling loops: only CFG and the negative apply to them
-        *(if (ownLoop) emptyArray<View>() else arrayOf(samplerRow, schedRow, shiftTv, shiftSb)),
-        graphBtn, cfgTv, cfgSb, note(tr(R.string.adv_cfg_help)), heatBtn, stopBtn,
+        *(if (ownLoop) arrayOf<View>(half(cfgTv, cfgSb)) else arrayOf(samplerRow, schedRow, row(half(shiftTv, shiftSb), half(cfgTv, cfgSb)))),
+        note(tr(R.string.adv_cfg_help)), graphBtn, heatBtn, stopBtn,
         button(tr(R.string.adv_reset)) {
             Advanced.resetSampling()
             rebuild()

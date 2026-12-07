@@ -26,9 +26,10 @@ their short items are matched to Danbooru tags.
 ## Weight formats
 
 The built-in models are fp16, as their makers published them. Krea 2, Anima, FLUX.2 [klein] and MOSS-Image can be downloaded
-in Q8 or Q4 instead, about half or a quarter of the size; with those the text encoder comes in Q8. SDXL is fp16 only.
+in INT8 (W8A8, about half the size and faster on the NPU) or Q4 (about a quarter) instead, and a downloaded fp16 model can be
+turned into an INT8 copy on the phone. The text encoder can come in Q8. SDXL is fp16 only.
 
-A fine-tune in `.safetensors` is converted on the phone, to fp16, Q8 or Q4. While it converts, it needs about twice the
+A fine-tune in `.safetensors` or `.gguf` is converted on the phone, to fp16, INT8 or Q4 (SDXL: fp16 only). While it converts, it needs about twice the
 file's size in free storage.
 
 ## LoRA
@@ -56,6 +57,7 @@ built-in weights, only the text encoder and VAE, for using fine-tunes alone.
 
 Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite and 8 Elite Gen 5.
 
+Snapdragon 8 Gen 5 runs on the 8 Elite Gen 5 engine as a trial, not yet checked on a phone.
 Snapdragon 8s Gen 3, 8s Gen 4 and 7+ Gen 3 run Anima only, as a trial, not yet checked on a phone.
 
 ## Content filter

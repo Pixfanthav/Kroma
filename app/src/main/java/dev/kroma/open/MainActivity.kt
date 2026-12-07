@@ -265,6 +265,12 @@ class MainActivity : Activity() {
             hint = tr(R.string.lyrics_in_parts_marked_verse_chorus)
             minLines = 8; gravity = Gravity.TOP; setText(prefs.getString("lyrics", "")); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE }
         val lyricsBox = field(lyricsEt).apply { visibility = View.GONE }
+        val songTitleBox = field(EditText(this).apply { hint = tr(R.string.song_title_hint); setSingleLine(); setText(prefs.getString("song_title", ""))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("song_title", e.toString()).apply() }
+            }) }).apply { visibility = View.GONE }
         // the negative prompt (extended mode): the image models' CFG; YuE2 has none, so it is hidden there
         val negBox = negativeBox().takeIf { Advanced.on }
         // How long the prompt is, counted with the model's own tokenizer as it is typed. The limit is the text rows
@@ -318,8 +324,10 @@ class MainActivity : Activity() {
         }
         trLabel(); trBtn.visibility = if (prefs.getString("model", "") != "yue") View.VISIBLE else View.GONE
         val stepsTv = text("")
-        // 4..16; advanced mode 4..50 (a fine-tune that is not a turbo model wants about 30)
-        val stepsSb = SeekBar(this).apply { max = if (Advanced.on) 46 else 12; progress = (prefs.getInt("steps", if (prefs.getString("model", "") in setOf("klein", "klein9")) 4 else 8) - 4).coerceAtMost(max)
+        // 4..16; SDXL 4..30 (its base model is not a turbo model and wants about 25); advanced mode 4..50 (a fine-tune that is
+        // not a turbo model wants about 30). The slider's max is set again as the model changes
+        fun stepCap(id: String?) = if (Advanced.on) 46 else if (id == "sdxl") 26 else 12
+        val stepsSb = SeekBar(this).apply { max = stepCap(prefs.getString("model", "")); progress = (prefs.getInt("steps", if (prefs.getString("model", "") in setOf("klein", "klein9")) 4 else 8) - 4).coerceAtMost(max)
             progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
         fun steps() = stepsSb.progress + 4
         var warmHook: (() -> Unit)? = null     // Anima's modulations computed ahead (AnimaGen.warmMods): set below, once the model is known
@@ -336,8 +344,11 @@ class MainActivity : Activity() {
         seedBtn = button(tr(R.string.fixed)) {
             if (seedEt.text.isNotEmpty()) seedEt.setText("") else lastSeed?.let { seedEt.setText(it.toString()) }
             seedLook() }
+        // the box is kept (seed_box): the main screen is rebuilt after a model change, a conversion, settings -- a fixed seed stayed
+        // fixed only until then and the next picture got a random one
+        prefs.getString("seed_box", "")?.takeIf { it.isNotEmpty() }?.let { seedEt.setText(it) }
         seedEt.addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(e: android.text.Editable?) = seedLook()
+            override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("seed_box", e?.toString() ?: "").apply(); seedLook() }
             override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {} })
         seedLook()
@@ -392,8 +403,12 @@ class MainActivity : Activity() {
                        else emptyList() }
         // the saved model when it can draw, else the first that can (a pack kept without its built-in model and no fine-tune cannot)
         var modelId = installed.firstOrNull { it.id == prefs.getString("model", "") && usable(it) }?.id ?: installed.firstOrNull { usable(it) }?.id ?: installed.first().id
+        // the prompt box holds a song's style for YuE2 and the picture's prompt for the image models: each kept apart, swapped as the model changes
+        var textKey = promptKey(modelId)
+        trSet = true; promptEt.setText(prefs.getString(textKey, "")); trSet = false
         // the first run, before any step count was chosen: the opened model's own usual one (the slider above was made before the model was known)
-        if (!prefs.contains("steps")) stepsSb.progress = ((when (modelId) { "klein", "klein9" -> 4; "anima" -> Advanced.TURBO.steps; else -> 8 }) - 4).coerceIn(0, stepsSb.max)
+        stepsSb.max = stepCap(modelId)
+        if (!prefs.contains("steps")) stepsSb.progress = ((when (modelId) { "klein", "klein9" -> 4; "anima" -> Advanced.TURBO.steps; "sdxl" -> 25; else -> 8 }) - 4).coerceIn(0, stepsSb.max)
         // a second later (the steps of a newly chosen model are set by then), not while a picture is being made
         val warmRun = Runnable { if (modelId == "anima" && !running) AnimaGen.warmMods(models.root, steps(), Advanced.tuning("anima")) { Logs.add(it) } }
         warmHook = { stepsSb.removeCallbacks(warmRun); stepsSb.postDelayed(warmRun, 1000) }
@@ -418,12 +433,16 @@ class MainActivity : Activity() {
             }
             count()
             lyricsBox.visibility = if (modelId == "yue") View.VISIBLE else View.GONE
+            songTitleBox.visibility = lyricsBox.visibility
             negBox?.visibility = if (modelId == "yue") View.GONE else View.VISIBLE
             trBtn.visibility = if (modelId == "yue" && trOrig == null) View.GONE else View.VISIBLE      // songs are not translated
             promptEt.hint = if (modelId == "yue") tr(R.string.style_tags_e_g_pop_female)
                 else tr(R.string.describe_the_picture_in_english)
             if (this::memTv.isInitialized) memTv.visibility = if (modelId == "anima") View.VISIBLE else View.GONE
             val changed = loraModel != modelId
+            promptKey(modelId).let { want -> if (want != textKey) {
+                prefs.edit().putString(textKey, promptEt.text.toString()).apply(); textKey = want
+                trOrig = null; trSet = true; promptEt.setText(prefs.getString(want, "")); trSet = false; trLabel() } }
             loraModel = modelId; Advanced.kind = Advanced.kindOf(modelId); loraLabel()
             buttons()
             if (changed) { negEt?.let { e -> val n = Advanced.negative; if (e.text.toString() != n) e.setText(n) }; extRefill?.invoke() }
@@ -447,12 +466,17 @@ class MainActivity : Activity() {
         var modelIdx = installed.indexOfFirst { it.id == modelId }.coerceAtLeast(0)
         val modelBtn = button("") {}
         fun modelLabel() { val m = installed[modelIdx]
-            val c = if (m.id != "yue" && (Advanced.on || !models.hasBase(m.id))) Advanced.custom(m.id).takeIf { n -> Custom.list(models.root, m.id).any { it.name == n } }.orEmpty() else ""
+            val ci = if (m.id != "yue") Custom.list(models.root, m.id).firstOrNull { it.name == Advanced.custom(m.id) } else null
+            // a fine-tune in extended mode (or with no built-in model); the INT8 copy in any mode, shown as the version at INT8
+            val c = when { ci == null -> ""; ci.i8copy -> "${versionOf(m)}  ·  INT8"; Advanced.on || !models.hasBase(m.id) -> ci.name; else -> "" }
             val v = c.ifEmpty { versionOf(m) }; modelBtn.text = if (v.isEmpty()) familyOf(m) else familyOf(m) + "  ·  " + v }
         modelBtn.setOnClickListener {
             if (running) return@setOnClickListener
             modelPicker(installed) { i, custom ->
-                modelIdx = i; modelId = installed[i].id; if (Advanced.on || !models.hasBase(modelId)) Advanced.setCustom(modelId, custom)
+                modelIdx = i; modelId = installed[i].id
+                // outside the extended mode only the INT8 copy is a choice: picking the built-in one leaves an extended-mode fine-tune chosen
+                val i8 = { n: String -> Custom.list(models.root, modelId).any { it.name == n && it.i8copy } }
+                if (Advanced.on || !models.hasBase(modelId) || i8(custom) || custom.isEmpty() && i8(Advanced.custom(modelId))) Advanced.setCustom(modelId, custom)
                 prefs.edit().putString("model", modelId).apply()       // kept, so a redraw (the Wan buttons, settings) stays on it
                 // the sampling settings are kept per model and per fine-tune: the defaults and the open panel follow the one just picked
                 Advanced.kind = Advanced.kindOf(modelId)
@@ -460,9 +484,10 @@ class MainActivity : Activity() {
                 val usual = when {
                     modelId == "anima" || modelId == "krea" && Advanced.custom("krea").isNotEmpty() -> Advanced.defaults().steps
                     modelId == "klein" || modelId == "klein9" -> Advanced.defaults().steps
+                    modelId == "sdxl" -> 25
                     else -> 8
                 }
-                stepsSb.progress = (usual - 4).coerceIn(0, stepsSb.max)
+                stepsSb.max = stepCap(modelId); stepsSb.progress = (usual - 4).coerceIn(0, stepsSb.max); prefs.edit().putInt("steps", stepsSb.progress + 4).apply()   // kept now: a restart before the next picture opens the model with its own steps, not the last model's
                 modelLabel(); refresh(); extRefill?.invoke()
             }
         }
@@ -521,7 +546,7 @@ class MainActivity : Activity() {
             if (prompt.isEmpty()) { status(if (model.id == "yue") tr(R.string.write_the_style_or_the_lyrics) else tr(R.string.write_a_prompt_first)); return@primary }
             Safety.refuse(prompt, modelId)?.let { Logs.add("prompt refused by the filter"); status(it); return@primary }
             if (model.id !in setOf("krea", "anima", "moss", "klein", "klein9", "sdxl", "yue")) { status(tr(R.string.is_not_runnable_in_this, model.name)); return@primary }
-            prefs.edit().putString("prompt", style).putString("lyrics", lyrics).putInt("steps", steps()).putString("ratio_name", RATIOS[ratioAt()].first).putString("model", model.id).apply()
+            prefs.edit().putString(promptKey(model.id), style).putString("lyrics", lyrics).putInt("steps", steps()).putString("ratio_name", RATIOS[ratioAt()].first).putString("model", model.id).apply()
             val (w, h) = curSize(model.id, ratioAt())
             if (model.id == "anima" && !AnimaGen.accepts(File(models.root, "anima_bundle"), w, h)) { status(tr(R.string.ratio_not_available, model.name)); return@primary }
             val seed0 = seedEt.text.toString().toLongOrNull()
@@ -617,7 +642,7 @@ class MainActivity : Activity() {
             noModelPanel,
             // the prompt box with its length counter in the bottom-left corner
             *(if (nodeScreen) arrayOf(graphCard(installed.first { it.id == modelId }.id, promptEt.text.toString()), slimGo()) else arrayOf(
-            card(*listOfNotNull(modelRow, android.widget.FrameLayout(this).apply {
+            card(*listOfNotNull(modelRow, songTitleBox, android.widget.FrameLayout(this).apply {
                 addView(field(promptEt).apply { setPadding(paddingLeft, paddingTop, paddingRight, px(34)) })
                 addView(lenTv, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM).apply { leftMargin = px(14); bottomMargin = px(10) })
                 addView(trBtn, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply { rightMargin = px(10); bottomMargin = px(6) })
@@ -629,6 +654,8 @@ class MainActivity : Activity() {
 
     /** node mode: the graph over the screen, Generate a thin line under it that also shows the progress, no other controls */
     internal val nodeScreen get() = Advanced.on && Advanced.nodeGraph
+    /** where the prompt box's text is kept: a song's style apart from the image models' prompt */
+    internal fun promptKey(model: String) = if (model == "yue") "yue_style" else "prompt"
     internal fun status(s: String) = runOnUiThread {
         statusTv.text = s
         // the line under Generate is off the screen when the action was taken further up (reading a picture's settings): say it
@@ -676,6 +703,9 @@ class MainActivity : Activity() {
         return listOfNotNull(npu?.let { "NPU %.0f°C".format(it) }, if (bat >= 0) tr(R.string.battery) + " %.0f°C".format(bat / 10f) else null).joinToString(" · ")
     }
     internal fun hhmm(sec: Long) = if (sec >= 60) tr(R.string.m_s, sec / 60, sec % 60) else tr(R.string.s, sec)
+    /** A finished run's time to a tenth of a second (the running lines keep whole seconds: tenths there only flicker) */
+    internal fun hhmm1(ms: Long): String { val t = (ms + 50) / 100; val sec = t / 10; val f = "%d.%d"
+        return if (sec >= 60) tr(R.string.m_s, sec / 60, f.format(sec % 60, t % 10)) else tr(R.string.s, f.format(sec, t % 10)) }
 
     /** One picture to make. seed null = a random one. */
     data class Job(val prompt: String, val steps: Int, val seed: Long?, val w: Int, val h: Int, val model: String = "krea",
@@ -689,6 +719,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == PICK_MODEL && resultCode == RESULT_OK && uri != null) { importModel(uri); return }
+        if (requestCode == PICK_ART && resultCode == RESULT_OK && uri != null) { setSongArt(uri); return }
         if (requestCode == PICK_GRAPH_IMAGE && resultCode == RESULT_OK && uri != null) {
             // a Start image node's picture: a copy in the app's files (the graph keeps its path)
             val g = graph; val n = g?.node(graphImageNode)
@@ -758,6 +789,7 @@ class MainActivity : Activity() {
         internal const val PICK_LORA = 41
         internal const val PICK_MODEL = 42
         internal const val PICK_META = 46
+        internal const val PICK_ART = 47
         internal const val PICK_IMG_START = 45
         internal const val PICK_GRAPH_IMAGE = 44
         const val REPO_URL = "https://github.com/Pixfanthav/Kroma"     // the public source repository

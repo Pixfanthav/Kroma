@@ -5,7 +5,7 @@
 <resources>
     <string name="i_have_read_and_agree">"我已閱讀並同意以上內容。"</string>
     <string name="continue_button">"繼續"</string>
-    <string name="krea_2_turbo_unquantized_fp16">"以 fp16、Q8、Q4 等格式，只在這支手機的 NPU 上執行圖片模型。你輸入的文字和產生的圖片不會離開裝置，網路只用於下載模型檔案。"</string>
+    <string name="krea_2_turbo_unquantized_fp16">"以 fp16、INT8、Q4 等格式，只在這支手機的 NPU 上執行圖片模型。你輸入的文字和產生的圖片不會離開裝置，網路只用於下載模型檔案。"</string>
     <string name="before_you_start">"開始之前"</string>
     <string name="terms_english_only">"以下條款僅以英文顯示。"</string>
     <string name="read_the_full_license_and">"查看完整的授權與聲明"</string>
@@ -16,7 +16,7 @@
     <string name="krea_ai_s_license_for">"Krea.ai 為 Krea 2 模型訂定的授權。它適用於模型，而不是本 App 的原始碼。"</string>
     <string name="anima_model_license">"Anima 模型授權"</string>
     <string name="circlestone_labs_license_for_the">"CircleStone Labs 為 Anima 模型訂定的授權。它適用於模型，而不是本 App 的原始碼。"</string>
-    <string name="this_phone_s_chip_is">"不支援這支手機的晶片（%1$s）。Kroma 可在搭載 Hexagon v73、v75、v79 或 v81 NPU 的 Snapdragon 上執行：8 Gen 2、8s Gen 3、7+ Gen 3（v73），8 Gen 3（v75），8 Elite（v79），8 Elite Gen 5（v81）。引擎針對每一代 NPU 分別建置。"</string>
+    <string name="this_phone_s_chip_is">"不支援這支手機的晶片（%1$s）。Kroma 可在搭載 Hexagon v73、v75、v79 或 v81 NPU 的 Snapdragon 上執行：8 Gen 2、8s Gen 3、7+ Gen 3（v73），8 Gen 3（v75），8 Elite（v79），8 Elite Gen 5、8 Gen 5（v81）。引擎針對每一代 NPU 分別建置。"</string>
     <string name="send_the_log">"傳送記錄檔"</string>
     <string name="download_on_wi_fi_only">"僅在 Wi-Fi 下下載"</string>
     <string name="free_storage">"可用空間 %1$s"</string>
@@ -152,7 +152,6 @@
     <string name="adv_cfg">"CFG %1$s"</string>
     <string name="adv_cfg_help">"大於 1 時會套用下方的反向提示詞，每一步執行模型兩次，產生時間約為兩倍。Anima Turbo 以 1 為基準製作。"</string>
     <string name="adv_reset">"恢復預設值"</string>
-    <!-- moved from the code's inline translations (2026-11-20) -->
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"參考圖片（編輯）：%d 張"</string>
     <string name="reference_pictures_edit_none_up_to">"參考圖片（編輯）：無（最多 3 張）"</string>
@@ -217,6 +216,10 @@
     <string name="composing">"正在作曲"</string>
     <string name="rendering_the_sound">"正在產生音訊"</string>
     <string name="decoding_the_audio">"正在解碼音訊"</string>
+    <string name="yue_song_so_far">"已生成 %s"</string>
+    <string name="yue_elapsed">"已用 %s"</string>
+    <string name="yue_left">"約剩 %s"</string>
+    <string name="yue_tokens">"%,d 詞元"</string>
     <string name="done_s_seed_d_saved_to_2" formatted="false">"完成 %s · 種子 %d · 已儲存到 Music/Kroma"</string>
     <string name="translated_by_plamo_s" formatted="false">"PLaMo 翻譯：%s"</string>
     <string name="saved">"已儲存"</string>
@@ -265,7 +268,7 @@
     <string name="stop_2">"停止"</string>
     <string name="converting_s" formatted="false">"正在轉換 %s…"</string>
     <string name="converting_s_block_d_of_d" formatted="false">"正在轉換 %s：第 %d / %d 塊"</string>
-    <string name="s_is_ready_and_chosen_for" formatted="false">"%s 已就緒，已選用於 %s（擴充設定 → 模型）。"</string>
+    <string name="s_is_ready_and_chosen_for" formatted="false">"%s 已就緒，已選用於 %s。"</string>
     <string name="stopped_2">"已停止。"</string>
     <string name="could_not_get_it_ready_s" formatted="false">"無法完成：%s"</string>
     <string name="downloading_s_d_d_mb" formatted="false">"正在下載 %s：%d / %d MB"</string>
@@ -282,6 +285,9 @@
     <string name="none_of_its_files_is_in" formatted="false">"其檔案格式都尚不支援：%s"</string>
     <string name="fp16_as_made">"fp16（原始品質）"</string>
     <string name="q8_half_the_size">"Q8（一半大小）"</string>
+    <string name="int8_half_the_size_faster">"INT8（容量減半，NPU 上更快）"</string>
+    <string name="int8_copy_of_a_downloaded_model">"為已下載的模型製作 INT8 副本"</string>
+    <string name="no_downloaded_fp16_model_to_convert">"沒有可製作 INT8 副本的 fp16 模型（Anima、Krea 2、MOSS-Image 或 FLUX.2 Klein）。"</string>
     <string name="q4_a_quarter_lower_quality">"Q4（四分之一，品質較低）"</string>
     <string name="convert_to">"轉換格式"</string>
     <string name="source_s" formatted="false">"來源 %s"</string>
@@ -352,7 +358,7 @@
     <string name="anima_size_rule">"Anima：邊長須為 16 的倍數，總計不超過 %1$s 個 token（每個 16×16 像素）"</string>
     <string name="encoder">"文字編碼器："</string>
     <string name="download_through_the_hf_mirror">"透過 hf-mirror.com 下載"</string>
-    <string name="tap_the_arrow_for_options">"點按模型旁的 ▾ 可查看權重格式（FP16、Q8、Q4）等選項。也可以不下載內建模型，只下載 VAE 和編碼器，再透過 設定 → 擴充模式 匯入微調模型使用。"</string>
+    <string name="tap_the_arrow_for_options">"點按模型旁的 ▾ 可查看權重格式（FP16、INT8、Q4）等選項。也可以不下載內建模型，只下載 VAE 和編碼器，再透過 設定 → 擴充模式 匯入微調模型使用。"</string>
     <string name="waiting_for_the_npu">"NPU 尚未就緒，%1$s 秒後重試…"</string>
     <string name="opt_auto_save">"自動儲存到相簿"</string>
     <string name="opt_adult">"顯示成人內容"</string>
@@ -382,4 +388,14 @@
     <string name="smp_uni_pc">"預測-校正，適合少步數"</string>
     <string name="opt_diag_hint">"如果圖片損壞，請開啟後生成一張，再傳送記錄。開啟期間速度會變慢。"</string>
     <string name="when_something_is_wrong">"遇到問題時"</string>
+    <string name="song_title_hint">"歌曲標題（留空則取自歌詞）"</string>
+    <string name="edit_title">"改標題"</string>
+    <string name="album_art">"專輯封面"</string>
+    <string name="art_choose">"選擇圖片"</string>
+    <string name="art_remove">"移除封面"</string>
+    <string name="no_information_for_this_picture" formatted="false">"此圖片沒有資訊"</string>
+    <string name="info_d_steps" formatted="false">"%d 步"</string>
+    <string name="info_seed_d" formatted="false">"種子 %d"</string>
+    <string name="info_made_in_s" formatted="false">"生成用時 %s"</string>
+    <string name="info_battery" formatted="false">"電池 %.1f → %.1f°C (%+.1f)，平均 %.1f°C"</string>
 </resources>

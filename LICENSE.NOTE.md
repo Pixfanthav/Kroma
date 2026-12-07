@@ -11,7 +11,8 @@ to convey the resulting work without their source code. They are not part of thi
 **Public sources of the engine's hardware details.** The engine's NPU code is Kroma's own, written against these public,
 openly licensed projects:
 
-- The HMX matrix instructions of its fp16 routines are the instruction forms that llama.cpp's Hexagon backend
+- The HMX matrix instructions of its fp16 and W8A8 INT8 routines, and the W8A8 scheme (2-plane output, u8 activations with
+  zero point 128, per-column scale and bias, Rudin-Shapiro FWHT-32 rotation), are of the forms that llama.cpp's Hexagon backend
   (`ggml/src/ggml-hexagon`, MIT License) uses.
 - The DMA descriptor format follows llama.cpp's `ggml-hexagon/htp/dma-queue.h` (MIT), and the DSP power request fields
   and values follow `ggml-hexagon/htp/main.c` (MIT).

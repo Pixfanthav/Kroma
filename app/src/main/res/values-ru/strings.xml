@@ -5,7 +5,7 @@
 <resources>
     <string name="i_have_read_and_agree">"Я прочитал(а) и принимаю изложенное выше."</string>
     <string name="continue_button">"Продолжить"</string>
-    <string name="krea_2_turbo_unquantized_fp16">"Модели изображений в форматах fp16, Q8, Q4 и других — только на NPU этого телефона. Ничто из введённого и созданного не покидает устройство; сеть нужна только для загрузки файлов моделей."</string>
+    <string name="krea_2_turbo_unquantized_fp16">"Модели изображений в форматах fp16, INT8, Q4 и других — только на NPU этого телефона. Ничто из введённого и созданного не покидает устройство; сеть нужна только для загрузки файлов моделей."</string>
     <string name="before_you_start">"Перед началом"</string>
     <string name="terms_english_only">"Условия ниже показаны только на английском."</string>
     <string name="read_the_full_license_and">"Полный текст лицензии и уведомлений"</string>
@@ -16,7 +16,7 @@
     <string name="krea_ai_s_license_for">"Лицензия Krea.ai на модель Krea 2. Она относится к модели, а не к исходному коду приложения."</string>
     <string name="anima_model_license">"Лицензия модели Anima"</string>
     <string name="circlestone_labs_license_for_the">"Лицензия CircleStone Labs на модель Anima. Она относится к модели, а не к исходному коду приложения."</string>
-    <string name="this_phone_s_chip_is">"Чип этого телефона, %1$s, не поддерживается. Kroma работает на Snapdragon с NPU Hexagon v73, v75, v79 или v81: 8 Gen 2, 8s Gen 3, 7+ Gen 3 (v73), 8 Gen 3 (v75), 8 Elite (v79) и 8 Elite Gen 5 (v81). Движок собирается отдельно для каждого поколения NPU."</string>
+    <string name="this_phone_s_chip_is">"Чип этого телефона, %1$s, не поддерживается. Kroma работает на Snapdragon с NPU Hexagon v73, v75, v79 или v81: 8 Gen 2, 8s Gen 3, 7+ Gen 3 (v73), 8 Gen 3 (v75), 8 Elite (v79) и 8 Elite Gen 5 / 8 Gen 5 (v81). Движок собирается отдельно для каждого поколения NPU."</string>
     <string name="send_the_log">"Отправить журнал"</string>
     <string name="download_on_wi_fi_only">"Загружать только по Wi-Fi"</string>
     <string name="free_storage">"Свободно %1$s"</string>
@@ -152,7 +152,6 @@
     <string name="adv_cfg">"CFG %1$s"</string>
     <string name="adv_cfg_help">"Больше 1: используется негативный промпт ниже, и на каждом шаге модель запускается дважды, поэтому картинка делается примерно вдвое дольше. Anima Turbo рассчитана на 1."</string>
     <string name="adv_reset">"Сбросить"</string>
-    <!-- moved from the code's inline translations (2026-11-20) -->
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"Образцы (правка): %d"</string>
     <string name="reference_pictures_edit_none_up_to">"Образцы (правка): нет (до 3)"</string>
@@ -217,6 +216,10 @@
     <string name="composing">"Сочинение"</string>
     <string name="rendering_the_sound">"Синтез звука"</string>
     <string name="decoding_the_audio">"Декодирование звука"</string>
+    <string name="yue_song_so_far">"%s песни"</string>
+    <string name="yue_elapsed">"прошло %s"</string>
+    <string name="yue_left">"осталось ~%s"</string>
+    <string name="yue_tokens">"%,d токенов"</string>
     <string name="done_s_seed_d_saved_to_2" formatted="false">"Готово за %s · сид %d · сохранено в Music/Kroma"</string>
     <string name="translated_by_plamo_s" formatted="false">"Перевод PLaMo: %s"</string>
     <string name="saved">"Сохранено"</string>
@@ -265,7 +268,7 @@
     <string name="stop_2">"Стоп"</string>
     <string name="converting_s" formatted="false">"Преобразование %s…"</string>
     <string name="converting_s_block_d_of_d" formatted="false">"Преобразование %s: блок %d из %d"</string>
-    <string name="s_is_ready_and_chosen_for" formatted="false">"%s готова и выбрана для %s (расширенные настройки, модель)."</string>
+    <string name="s_is_ready_and_chosen_for" formatted="false">"%s готова и выбрана для %s."</string>
     <string name="stopped_2">"Остановлено."</string>
     <string name="could_not_get_it_ready_s" formatted="false">"Не удалось подготовить: %s"</string>
     <string name="downloading_s_d_d_mb" formatted="false">"Загрузка %s: %d / %d МБ"</string>
@@ -282,6 +285,9 @@
     <string name="none_of_its_files_is_in" formatted="false">"Нет файлов в поддерживаемом формате: %s"</string>
     <string name="fp16_as_made">"fp16 (как есть)"</string>
     <string name="q8_half_the_size">"Q8 (вдвое меньше)"</string>
+    <string name="int8_half_the_size_faster">"INT8 (вдвое меньше, быстрее на NPU)"</string>
+    <string name="int8_copy_of_a_downloaded_model">"INT8-копия загруженной модели"</string>
+    <string name="no_downloaded_fp16_model_to_convert">"Нет загруженной модели fp16 для копирования (Anima, Krea 2, MOSS-Image или FLUX.2 Klein)."</string>
     <string name="q4_a_quarter_lower_quality">"Q4 (вчетверо меньше, хуже)"</string>
     <string name="convert_to">"Формат"</string>
     <string name="source_s" formatted="false">"исходник %s"</string>
@@ -352,7 +358,7 @@
     <string name="anima_size_rule">"Anima: стороны кратны 16, всего не больше %1$s токенов (по 16×16 пикселей)"</string>
     <string name="encoder">"Текстовый энкодер: "</string>
     <string name="download_through_the_hf_mirror">"Загружать через hf-mirror.com"</string>
-    <string name="tap_the_arrow_for_options">"Нажмите ▾ у модели, чтобы увидеть её параметры, например формат весов (FP16, Q8, Q4). Можно не скачивать встроенную модель, а взять только VAE и энкодеры и подключить дообученные модели в Настройки → Расширенный режим."</string>
+    <string name="tap_the_arrow_for_options">"Нажмите ▾ у модели, чтобы увидеть её параметры, например формат весов (FP16, INT8, Q4). Можно не скачивать встроенную модель, а взять только VAE и энкодеры и подключить дообученные модели в Настройки → Расширенный режим."</string>
     <string name="waiting_for_the_npu">"NPU пока не открылся. Повтор через %1$s с…"</string>
     <string name="opt_auto_save">"Сохранять в галерею автоматически"</string>
     <string name="opt_adult">"Контент для взрослых"</string>
@@ -382,4 +388,14 @@
     <string name="smp_uni_pc">"Предиктор-корректор, хорош при малом числе шагов"</string>
     <string name="opt_diag_hint">"Если картинки портятся: включите, создайте одну и отправьте журнал. Пока включено, работа медленнее."</string>
     <string name="when_something_is_wrong">"Если что-то не так"</string>
+    <string name="song_title_hint">"Название (если пусто — из текста)"</string>
+    <string name="edit_title">"Переименовать"</string>
+    <string name="album_art">"Обложка"</string>
+    <string name="art_choose">"Выбрать картинку"</string>
+    <string name="art_remove">"Убрать обложку"</string>
+    <string name="no_information_for_this_picture" formatted="false">"Нет сведений об этой картинке"</string>
+    <string name="info_d_steps" formatted="false">"%d шагов"</string>
+    <string name="info_seed_d" formatted="false">"Сид %d"</string>
+    <string name="info_made_in_s" formatted="false">"Создано за %s"</string>
+    <string name="info_battery" formatted="false">"Батарея %.1f → %.1f°C (%+.1f), в среднем %.1f°C"</string>
 </resources>

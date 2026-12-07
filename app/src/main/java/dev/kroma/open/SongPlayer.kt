@@ -31,25 +31,97 @@ import kotlin.concurrent.thread
 internal fun songDir(modelsRoot: File) = File(modelsRoot.parentFile, "music")
 
 /** a name that is not taken: the same seed twice must not replace the earlier song */
-internal fun newSongFile(modelsRoot: File, seed: Long): File {
+internal fun newSongFile(modelsRoot: File, seed: Long, title: String): File {
     val dir = songDir(modelsRoot).apply { mkdirs() }
-    var f = File(dir, "kroma_yue_$seed.mp3"); var k = 2
-    while (f.exists()) f = File(dir, "kroma_yue_${seed}_${k++}.mp3")
+    val base = SongTags.fileName(title).ifEmpty { "kroma_yue_$seed" }
+    var f = File(dir, "$base.mp3"); var k = 2
+    while (f.exists() || File(dir, "${f.nameWithoutExtension}.json").exists()) f = File(dir, "${base}_${k++}.mp3")
     return f
 }
+
+private fun artFile(song: File) = File(song.parentFile, song.nameWithoutExtension + ".jpg")
 
 private fun inputsFile(song: File) = File(song.parentFile, song.nameWithoutExtension + ".json")
 
 /** what the song was made from, kept beside it: the style, the lyrics ("" for one without words), the seed, the length chip */
-internal fun saveSongInputs(song: File, prompt: String, seed: Long, lengthSeconds: Int) {
+internal fun saveSongInputs(song: File, prompt: String, seed: Long, lengthSeconds: Int, title: String) {
     val (style, lyrics) = Yue.split(prompt)
     runCatching {
         inputsFile(song).writeText(org.json.JSONObject().put("style", style).put("lyrics", if (lyrics.removePrefix("[Verse]").trim() == ",") "" else lyrics)
-            .put("seed", seed).put("yue_seconds", lengthSeconds).put("app", "Kroma").put("ai_generated", true).toString())
+            .put("title", title).put("seed", seed).put("yue_seconds", lengthSeconds).put("app", "Kroma").put("ai_generated", true).toString())
     }.onFailure { Logs.add("song inputs not kept: ${it.message}") }
 }
 
 private fun songInputs(song: File) = runCatching { org.json.JSONObject(inputsFile(song).readText()) }.getOrNull()
+
+/** the title, else what the song was before it had one: its style, else the file's name */
+private fun songTitle(song: File): String {
+    val o = songInputs(song)
+    return o?.optString("title")?.takeIf { it.isNotEmpty() } ?: o?.optString("style")?.takeIf { it.isNotEmpty() } ?: song.nameWithoutExtension
+}
+
+private fun taggedCopy(song: File, out: java.io.OutputStream) =
+    SongTags.write(song.readBytes(), songInputs(song)?.optString("title").orEmpty(), artFile(song).takeIf { it.isFile }?.readBytes(), out)
+
+/**
+ * The song's copy in Music/Kroma, with its title and art in it. [create] makes it (a new song); without it only the copy this
+ * app made before is written again, so renaming a song does not leave a second one. The app's own file stays as it was made.
+ */
+internal fun MainActivity.exportSong(song: File, create: Boolean) {
+    runCatching {
+        val o = songInputs(song)
+        val old = o?.optString("music_uri")?.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) }
+        if (old == null && !create) return
+        val name = (SongTags.fileName(o?.optString("title").orEmpty()).ifEmpty { song.nameWithoutExtension }) + ".mp3"
+        val values = android.content.ContentValues().apply { put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name) }
+        val uri = old ?: contentResolver.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values.apply {
+            put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg"); put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, "Music/Kroma") }) ?: return
+        contentResolver.openOutputStream(uri, "wt")?.use { taggedCopy(song, it) }
+        if (old != null) runCatching { contentResolver.update(uri, values, null, null) }
+        else if (o != null) inputsFile(song).writeText(o.put("music_uri", uri.toString()).toString())
+    }.onFailure { Logs.add("song not put in Music: ${it.message}") }
+}
+
+private fun MainActivity.renameSong(song: File) {
+    val et = field(android.widget.EditText(this).apply { setText(songInputs(song)?.optString("title").orEmpty()); setSingleLine(); hint = tr(R.string.song_title_hint) })
+    AlertDialog.Builder(this).setTitle(tr(R.string.edit_title)).setView(column(et)).setPositiveButton("OK") { _, _ ->
+        runCatching { inputsFile(song).writeText((songInputs(song) ?: org.json.JSONObject()).put("title", et.text.toString().trim().take(80)).toString()) }
+        songs.onChange?.invoke()
+        thread { exportSong(song, false) }
+    }.setNegativeButton(tr(R.string.cancel), null).show()
+}
+
+private fun MainActivity.chooseArt(song: File) {
+    prefs.edit().putString("art_for", song.absolutePath).apply()
+    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), MainActivity.PICK_ART)
+}
+
+private fun MainActivity.artMenu(song: File) {
+    if (!artFile(song).isFile) { chooseArt(song); return }
+    AlertDialog.Builder(this).setTitle(tr(R.string.album_art)).setItems(arrayOf(tr(R.string.art_choose), tr(R.string.art_remove))) { _, i ->
+        if (i == 0) chooseArt(song) else { artFile(song).delete(); songs.onChange?.invoke(); thread { exportSong(song, false) } }
+    }.show()
+}
+
+/** the picked picture, cut square from its middle and scaled to at most 1000, kept beside the song it was picked for */
+internal fun MainActivity.setSongArt(uri: android.net.Uri) {
+    val song = prefs.getString("art_for", null)?.let { File(it) }?.takeIf { it.isFile } ?: return
+    thread {
+        runCatching {
+            val src = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+            val full = android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                val small = minOf(info.size.width, info.size.height)
+                if (small > 1000) d.setTargetSize(info.size.width * 1000 / small, info.size.height * 1000 / small)
+            }
+            val side = minOf(full.width, full.height)
+            val square = android.graphics.Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side)
+            artFile(song).outputStream().use { square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+            exportSong(song, false)
+        }.onFailure { Logs.add("album art not set: ${it.message}") }
+        runOnUiThread { songs.onChange?.invoke() }
+    }
+}
 
 internal fun mmss(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
@@ -209,13 +281,19 @@ internal fun MainActivity.songPanel(): View {
     val time = note("", 12f)
     var dragging = false
     val title = note("", 13f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+    val art = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        setOnClickListener { songs.file?.let { artMenu(it) } } }
+    var artShown = ""                                       // the art file and its time: decoded again only when it changes
+    val rename = button(tr(R.string.edit_title)) { songs.file?.let { renameSong(it) } }
+    val artButton = button(tr(R.string.album_art)) { songs.file?.let { artMenu(it) } }
     val share = button(tr(R.string.share_song)) { shareSong() }
     val use = button(tr(R.string.use_song_inputs)) { songs.file?.let { useSongInputs(it) } }
     val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         addView(play, LinearLayout.LayoutParams(px(46), px(46)))
         addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(4) })
         addView(time) }
-    val player = card(title, bars.apply { minimumHeight = px(92) }, controls, share, use)
+    val player = card(art, title, bars.apply { minimumHeight = px(92) }, controls, row(rename, artButton), share, use)
+    art.layoutParams = LinearLayout.LayoutParams(px(200), px(200)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = px(10) }
     bars.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(92)).apply { bottomMargin = px(10) }
     val past = button(tr(R.string.past_songs)) { songList() }
     val box = stack(0, 10, arrayOf(player, past))
@@ -237,9 +315,12 @@ internal fun MainActivity.songPanel(): View {
         player.visibility = if (f != null) View.VISIBLE else View.GONE
         past.visibility = if ((songDir(models.root).listFiles { x -> x.extension == "mp3" }?.size ?: 0) > 0) View.VISIBLE else View.GONE
         if (f != null) {
-            title.text = songInputs(f)?.optString("style")?.takeIf { it.isNotEmpty() } ?: f.nameWithoutExtension
+            title.text = songTitle(f)
             seek.max = songs.duration
-            use.visibility = if (songInputs(f) != null) View.VISIBLE else View.GONE
+            use.visibility = if (songInputs(f)?.has("style") == true) View.VISIBLE else View.GONE
+            val a = artFile(f); val now = if (a.isFile) "${a.path}|${a.lastModified()}" else ""
+            if (now != artShown) { artShown = now; art.setImageBitmap(if (now.isEmpty()) null else android.graphics.BitmapFactory.decodeFile(a.path)) }
+            art.visibility = if (now.isEmpty()) View.GONE else View.VISIBLE
         }
         bars.removeCallbacks(tick); bars.post(tick)
     }
@@ -271,7 +352,7 @@ private fun MainActivity.songList() {
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(8), px(14), px(14)) }
     val day = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US)
     val rows = files.map { f ->
-        val label = songInputs(f)?.optString("style")?.takeIf { it.isNotEmpty() } ?: f.nameWithoutExtension
+        val label = songTitle(f)
         val sub = TextView(this).apply { text = day.format(java.util.Date(f.lastModified())); textSize = 12f; setTextColor(MUTED) }
         list.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(px(14), px(10), px(14), px(10)); isClickable = true; isFocusable = true
@@ -296,9 +377,9 @@ private fun MainActivity.songList() {
 /** the song's style, lyrics and seed back in the boxes */
 private fun MainActivity.useSongInputs(f: File) {
     if (running) return
-    val o = songInputs(f) ?: run { status(tr(R.string.song_no_inputs)); return }
-    prefs.edit().putString("prompt", o.optString("style")).putString("lyrics", o.optString("lyrics")).putString("model", "yue")
-        .putInt("yue_seconds", o.optInt("yue_seconds", 0)).apply()
+    val o = songInputs(f)?.takeIf { it.has("style") } ?: run { status(tr(R.string.song_no_inputs)); return }
+    prefs.edit().putString("yue_style", o.optString("style")).putString("lyrics", o.optString("lyrics")).putString("model", "yue")
+        .putInt("yue_seconds", o.optInt("yue_seconds", 0)).putString("song_title", o.optString("title")).apply()
     if (o.has("seed")) pendingSeed = o.optLong("seed")
     route()
     status(tr(R.string.song_inputs_loaded))
@@ -310,7 +391,8 @@ private fun MainActivity.shareSong() {
     runCatching {
         val dir = File(cacheDir, "share").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }                   // the earlier copies, made only for sharing
-        val copy = f.copyTo(File(dir, f.name), overwrite = true)
+        val copy = File(dir, SongTags.fileName(songInputs(f)?.optString("title").orEmpty()).ifEmpty { f.nameWithoutExtension } + ".mp3")
+        copy.outputStream().use { taggedCopy(f, it) }
         val uri = FileProvider.getUriForFile(this, "$packageName.share", copy)
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/mpeg").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), tr(R.string.share_song)))
     }.onFailure { Logs.add("song not shared: ${it.message}") }

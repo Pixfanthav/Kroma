@@ -85,7 +85,7 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
                     if (lr >= 0) { log(if (lr > 0) "  engine: LoRAs as they run · $lr rank slots, no baking" else "  engine: no LoRA for the blocks"); return Engine(h0) }
                     nClose(h0); loraError = runError(lr); log("  engine: ${loraError}"); return null
                 }
-                val baked = bakeSet(dir, set, blocks, 0, log) ?: run { loraError = "the LoRAs could not be baked"; return null }
+                val baked = bakeSet(dir, set, blocks, 0, log) ?: run { if (loraError == null) loraError = "the LoRAs could not be baked"; return null }
                 val h = dspRetry("engine") { nOpen("", a, dir.absolutePath, baked, blocks, tokens, ctxLen) }
                 if (h != 0L) bakedNow = File(baked)
                 return if (h == 0L) null else Engine(h)
@@ -97,6 +97,7 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             if (lora != null && tag != null) {
                 val baked = File(dir.parentFile, "engine_lora")
                 if (runCatching { File(baked, "tag.txt").readText() }.getOrNull() != tag) {
+                    Custom.bakeRoom(dir, blocks)?.let { loraError = it; log("  engine: $it"); return null }
                     baked.deleteRecursively(); baked.mkdirs(); val t = System.currentTimeMillis()
                     val used = baking(blocks) { nBake(dir.absolutePath, lora.absolutePath, baked.absolutePath, blocks) }
                     if (used < 0) { baked.deleteRecursively(); log("  engine: LoRA bake failed ($used)"); return null }
@@ -135,6 +136,7 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             val tag = LoraSet.tag(set) + "|" + File(dir, "weights_b0.f16").lastModified()
             val baked = File(dir.parentFile, "engine_lora")
             if (runCatching { File(baked, "tag.txt").readText() }.getOrNull() == tag) return baked.absolutePath
+            Custom.bakeRoom(dir, nb)?.let { loraError = it; log("  engine: $it"); return null }
             baked.deleteRecursively(); baked.mkdirs(); val t = System.currentTimeMillis()
             val used = baking(nb) { nBakeSet(dir.absolutePath, set.absolutePath, baked.absolutePath, nb, krea) }
             if (used < 0) { baked.deleteRecursively(); log("  engine: LoRA bake failed ($used)"); return null }
@@ -227,10 +229,10 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
                     return K2(h0)
                 }
                 if (blocks) {
-                    val need = (0 until nb).sumOf { File(dir, "weights_b$it.f16").length() } + (2L shl 30)
+                    val need = (0 until nb).sumOf { File(dir, "weights_b$it.f16").length() } + Custom.SPARE
                     val free = android.os.StatFs(dir.absolutePath).availableBytes + (File(dir.parentFile, "engine_lora").takeIf { it.isDirectory }?.listFiles()?.sumOf { it.length() } ?: 0L)
-                    if (free < need) { loraError = "no room to bake the LoRAs (${free shr 30}GB free, ${need shr 30}GB needed)"; log("  engine: ${loraError}"); return null }
-                    wdir = bakeSet(dir, set, nb, 1, log)?.also { bakedNow = File(it) } ?: run { loraError = "the LoRAs could not be baked"; return null }
+                    if (free < need) { loraError = "no room to bake the LoRAs (${free shr 30}GB free, ${Custom.gbUp(need)}GB needed)"; log("  engine: ${loraError}"); return null }
+                    wdir = bakeSet(dir, set, nb, 1, log)?.also { bakedNow = File(it) } ?: run { if (loraError == null) loraError = "the LoRAs could not be baked"; return null }
                 }
             } else if (lora != null) {
                 val tag = "${lora.absolutePath}|${lora.lastModified()}|$strength|${File(dir, "weights_b0.f16").lastModified()}"
@@ -238,9 +240,9 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
                 if (runCatching { File(baked, "tag.txt").readText() }.getOrNull() == tag) wdir = baked.absolutePath
                 else {
                     baked.deleteRecursively()
-                    val need = (0 until nb).sumOf { File(dir, "weights_b$it.f16").length() } + (2L shl 30)
+                    val need = (0 until nb).sumOf { File(dir, "weights_b$it.f16").length() } + Custom.SPARE
                     val free = android.os.StatFs(dir.absolutePath).availableBytes
-                    if (free < need) log("  engine: no room to bake the LoRA (${free shr 30}GB free, ${need shr 30}GB needed): made without it")
+                    if (free < need) log("  engine: no room to bake the LoRA (${free shr 30}GB free, ${Custom.gbUp(need)}GB needed): made without it")
                     else {
                         baked.mkdirs(); val t = System.currentTimeMillis()
                         val used = baking(nb) { nK2Bake(dir.absolutePath, lora.absolutePath, baked.absolutePath, nb, strength) }
@@ -329,18 +331,19 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         @JvmStatic private external fun nXlGen(arch: String, dir: String, ctx: FloatArray, y: FloatArray, z: FloatArray, H: Int, W: Int, steps: Int, cfg: Float, cb: XlStep): Int
         @JvmStatic private external fun nXlVae(arch: String, dir: String, z: FloatArray, H: Int, W: Int, rgb: FloatArray): Int
         /** what the DSP says of itself, one line for a bug report (Logs.report): its VTCM, the engine's HVX threads, the HMX lock and clock vote,
-         *  whether the engine could start (and why not) and a one-tile fp16 HMX self-test's error -- a few hundred ms, the DSP opened for it */
+         *  whether the engine could start (and why not) and one-tile fp16 and int8 HMX self-tests' errors -- a few hundred ms, the DSP opened for it */
         fun hwInfo(c: Chip): String {
             if (!loaded) return "engine library not loaded"
             val o = IntArray(16); val e = nHwInfo(c.arch, o)
             if (e != 0) return "the DSP did not answer: ${why(e)}"
             return "v${o[8]} · VTCM ${o[0] shr 20}MB total, ${o[1] shr 20}MB free, the engine asks ${o[2] shr 20}MB · HVX threads ${o[3]} · " +
-                "HMX lock4 ${o[4]}, clock vote ${o[5]} · engine start ${why(o[6])} · fp16 HMX tile " + (if (o[7] < 0) "not run" else "error %.4f%%".format(o[7] / 1e4))
+                "HMX lock4 ${o[4]}, clock vote ${o[5]} · engine start ${why(o[6])} · fp16 HMX tile " + (if (o[7] < 0) "not run" else "error %.4f%%".format(o[7] / 1e4)) +
+                " · int8 HMX tile " + (if (o[9] < 0) "not run" else "error %.4f%%".format(o[9] / 1e4))   // o[9]: the W8A8 one-tile self-test
         }
         /** an engine error code in words where it has a known meaning (0x4000 | MB: the chip's VTCM is too small), else in hex */
         fun why(err: Int): String = when {
             err == 0 -> "ok"
-            err and 0xFF00 == 0x4000 -> "this chip's VTCM is ${err and 0xFF} MB, the engine needs 8 MB"
+            err and 0xFF00 == 0x4000 -> "this chip's VTCM is ${err and 0xFF} MB, this part of the engine needs 8 MB"
             else -> "0x" + Integer.toHexString(err)
         }
         @JvmStatic private external fun nHwInfo(arch: String, out: IntArray): Int

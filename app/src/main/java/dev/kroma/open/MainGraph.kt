@@ -39,7 +39,7 @@ import dev.kroma.open.MainActivity.Companion.PICK_MODEL
 import dev.kroma.open.MainActivity.Companion.REPO_URL
 import dev.kroma.open.MainActivity.Companion.modelName
 
-/* MainActivity: the node graph (extended mode) (moved out of MainActivity.kt unchanged) */
+/* MainActivity: the node graph (extended mode) */
 
 // ---------------------------------------------------------------- node graph (extended mode)
 internal fun MainActivity.graphFile() = File(models.root, "graphs/main.json")

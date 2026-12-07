@@ -39,7 +39,7 @@ import dev.kroma.open.MainActivity.Companion.PICK_MODEL
 import dev.kroma.open.MainActivity.Companion.REPO_URL
 import dev.kroma.open.MainActivity.Companion.modelName
 
-/* MainActivity: LoRAs and imported models: the lists, the dialogs, converting and downloading them (moved out of MainActivity.kt unchanged) */
+/* MainActivity: LoRAs and imported models: the lists, the dialogs, converting and downloading them */
 
 // ---------------------------------------------------------------- LoRA
 // <models>/lora/<model>/<name>/: a LoRA file converted on this phone ([LoraImport]). One at a time per model, with a strength.
@@ -287,13 +287,14 @@ internal fun MainActivity.importModel(uri: android.net.Uri) {
     val fmt = runCatching { contentResolver.openInputStream(uri)?.use { ModelSrc.fromStream(shown, it) } }.getOrNull() ?: ""
     if (fmt.isNotEmpty() && fmt != "gguf" && !ModelSrc.readable(fmt)) { status(tr(R.string.s_is_not_read_by_the).format(ModelSrc.label(fmt))); return }
     Logs.run("model import"); Logs.add("model import: ${size shr 20}MB, $fmt")
-    pickFormat(fmt) { importModelAs(uri, shown, size) }
+    pickFormat(fmt) { importModelAs(uri, shown, size, fmt) }
 }
 
-private fun MainActivity.importModelAs(uri: android.net.Uri, shown: String, size: Long) {
-    // the converted files are about the checkpoint's size in fp16 (a bf16 or fp16 file: the same, an fp32 one: half)
+private fun MainActivity.importModelAs(uri: android.net.Uri, shown: String, size: Long, fmt: String) {
+    // the converted files' size from the checkpoint's own format (an fp8 file doubles in fp16, an fp32 one halves)
     val free = android.os.StatFs(models.root.absolutePath).availableBytes
-    if (free < Custom.outBytes(size) + (1L shl 30)) { status(tr(R.string.not_enough_space_d_gb_needed).format((Custom.outBytes(size) shr 30) + 1, free shr 30)); return }
+    // an estimate from the checkpoint's size: 1 GB to spare, not Custom.SPARE
+    if (free < Custom.outBytes(size, fmt) + (1L shl 30)) { status(tr(R.string.not_enough_space_d_gb_needed).format(Custom.gbUp(Custom.outBytes(size, fmt) + (1L shl 30)), free shr 30)); return }
     val pfd = runCatching { contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
     if (pfd == null) { status(tr(R.string.could_not_open_the_file)); return }
     modelJob(Custom.freeName(models.root, shown), { runCatching { pfd.close() } }) { "/proc/${android.os.Process.myPid()}/fd/${pfd.fd}" }
@@ -312,17 +313,17 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
             val src = source(); if (stopRequested) throw InterruptedException()
             status(tr(R.string.converting_s).format(name))
             val kind = Custom.convert(applicationInfo.nativeLibraryDir, models.root, src, name, { stopRequested }) { d, n ->
-                runOnUiThread { bar.isIndeterminate = false; bar.max = n; bar.progress = d; grid.visibility = View.VISIBLE; grid.set(d, n) }
+                runOnUiThread { bar.visibility = View.GONE; grid.visibility = View.VISIBLE; grid.set(d, n) }
                 status(tr(R.string.converting_s_block_d_of_d).format(name, d, n)) }
             defaults?.let { Custom.writeDefaults(File(Custom.root(models.root), name), it) }
-            Advanced.setCustom(kind, name); Logs.add("model ready: $kind in ${(System.currentTimeMillis() - t0) / 1000}s")
+            Advanced.setCustom(kind, name); Logs.add("model ready: $kind in ${(System.currentTimeMillis() - t0) / 1000}s"); warmAfter(kind)
             tr(R.string.s_is_ready_and_chosen_for)
                 .format(name, ModelKind.family(kind))
         } catch (e: InterruptedException) { tr(R.string.stopped_2) }
           catch (e: Throwable) { if (stopRequested) tr(R.string.stopped_2) else {
               Logs.add("model failed: ${e.message?.take(200)}"); tr(R.string.could_not_get_it_ready_s).format(e.message?.take(160) ?: "") } }
         runCatching { after() }
-        runOnUiThread { running = false; goBtn.text = tr(R.string.generate); bar.isIndeterminate = false; bar.progress = 0; grid.visibility = View.GONE
+        runOnUiThread { running = false; goBtn.text = tr(R.string.generate); bar.isIndeterminate = false; bar.progress = 0; bar.visibility = View.INVISIBLE; grid.visibility = View.GONE
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); route(); status(msg) }
     }
 }
@@ -331,12 +332,13 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
 internal fun MainActivity.downloadModel(h: LoraBrowse.Hit) {
     if (running) return
     val free = android.os.StatFs(models.root.absolutePath).availableBytes shr 20
-    if (free < h.sizeMb + (Custom.outBytes(h.sizeMb.toLong() shl 20) shr 20) + 1024) { status(tr(R.string.not_enough_space_d_gb_needed).format((h.sizeMb + (Custom.outBytes(h.sizeMb.toLong() shl 20) shr 20)) / 1024 + 1, free / 1024)); return }
-    val tmp = File(Custom.root(models.root), ".download/${h.file}").apply { parentFile?.mkdirs() }
+    val out = Custom.outBytes(h.sizeMb.toLong() shl 20, h.fmt) shr 20
+    if (free < h.sizeMb + out + 1024) { status(tr(R.string.not_enough_space_d_gb_needed).format((h.sizeMb + out) / 1024 + 1, free / 1024)); return }
+    // the site's file name as a plain name in the download folder (never a path out of it)
+    val tmp = File(Custom.root(models.root), ".download/" + LoraBrowse.safeName(h.file)).apply { parentFile?.mkdirs() }
     Logs.run("model download"); Logs.add("model download from ${if (h.repo != null) "huggingface" else "civitai"}, ${h.sizeMb}MB")
     modelJob(Custom.freeName(models.root, h.file), { tmp.delete() }, h.defaults) {
-        LoraBrowse.models = true
-        LoraBrowse.download(h, tmp, { stopRequested }) { got, total ->
+        LoraBrowse.download(h, tmp, { stopRequested }, LoraBrowse.MODEL_MAX_MB) { got, total ->
             val all = maxOf(total, h.sizeMb.toLong() shl 20)
             runOnUiThread { bar.isIndeterminate = false; bar.max = (all shr 20).toInt(); bar.progress = (got shr 20).toInt() }
             status(tr(R.string.downloading_s_d_d_mb)
@@ -355,6 +357,47 @@ internal fun MainActivity.importSection(): View {
     if (browseKinds().isNotEmpty())
         box.put(button(tr(R.string.find_a_model_online)) { if (!running) loraBrowser(true) })
     return box
+}
+
+/** An INT8 copy of a downloaded fp16 model ([Custom.convertBundleI8]): which one, then the space, then the conversion as a model job. */
+internal fun MainActivity.pickI8Source() {
+    val kinds = Custom.I8_KINDS.filter { Custom.i8Source(models.root, it) != null }
+    // asked from the Models screen (setup()), where the main screen's status line may not exist yet: a toast
+    if (kinds.isEmpty()) { android.widget.Toast.makeText(this, tr(R.string.no_downloaded_fp16_model_to_convert), android.widget.Toast.LENGTH_LONG).show(); return }
+    val labels = kinds.map { k -> val e = Custom.i8Source(models.root, k)!!
+        "${ModelKind.family(k)}  ·  %.1f GB".format(Custom.i8Bytes(e) / 1e9) }.toTypedArray<CharSequence>()
+    AlertDialog.Builder(this).setTitle(tr(R.string.int8_copy_of_a_downloaded_model))
+        .setItems(labels) { _, i -> bundleI8Job(kinds[i]) }
+        .setNegativeButton(tr(R.string.cancel), null).show()
+}
+
+private fun MainActivity.bundleI8Job(kind: String) {
+    if (running) return
+    val e = Custom.i8Source(models.root, kind) ?: return
+    val need = Custom.i8Bytes(e); val free = android.os.StatFs(models.root.absolutePath).availableBytes
+    if (free < need + Custom.SPARE) {   // the size is exact now (blocks and the copied files): half a GB so the phone is not filled to its last byte
+     android.widget.Toast.makeText(this, tr(R.string.not_enough_space_d_gb_needed).format(Custom.gbUp(need + Custom.SPARE), free shr 30), android.widget.Toast.LENGTH_LONG).show(); return }
+    // the progress, the block grid and Stop are the main screen's: go there first (this is asked from the Models screen)
+    main()
+    val name = Custom.freeName(models.root, "${kind}_turbo_int8")
+    Logs.run("int8 copy"); Logs.add("int8 copy of $kind: ${need shr 20}MB")
+    running = true; stopRequested = false; goBtn.text = tr(R.string.stop_2); bar.isIndeterminate = true; bar.visibility = View.VISIBLE
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    val t0 = System.currentTimeMillis()
+    thread {
+        val msg = try {
+            status(tr(R.string.converting_s).format(name))
+            Custom.convertBundleI8(applicationInfo.nativeLibraryDir, models.root, kind, name, { stopRequested }) { d, n ->
+                runOnUiThread { bar.visibility = View.GONE; grid.visibility = View.VISIBLE; grid.set(d, n) }
+                status(tr(R.string.converting_s_block_d_of_d).format(name, d, n)) }
+            Advanced.setCustom(kind, name); Logs.add("int8 copy ready: $kind in ${(System.currentTimeMillis() - t0) / 1000}s"); warmAfter(kind)
+            tr(R.string.s_is_ready_and_chosen_for).format(name, ModelKind.family(kind))
+        } catch (e: InterruptedException) { tr(R.string.stopped_2) }
+          catch (e: Throwable) { if (stopRequested) tr(R.string.stopped_2) else {
+              Logs.add("int8 copy failed: ${e.message?.take(200)}"); tr(R.string.could_not_get_it_ready_s).format(e.message?.take(160) ?: "") } }
+        runOnUiThread { running = false; goBtn.text = tr(R.string.generate); bar.isIndeterminate = false; bar.progress = 0; bar.visibility = View.INVISIBLE; grid.visibility = View.GONE
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); route(); status(msg) }
+    }
 }
 
 private val LORA_MODES = listOf("run", "bake", "bake_once")
@@ -393,11 +436,12 @@ internal fun MainActivity.chooseSrc(title: String, srcs: List<ModelSrc.Src>, the
         .setNegativeButton(tr(R.string.cancel), null).show()
 }
 
-/** The format a model brought in is converted to (fp16 / Q8 / Q4), asked once the file's own format [src] is known ([ModelSrc]):
+/** The format a model brought in is converted to (fp16 / INT8 / Q4), asked once the file's own format [src] is known ([ModelSrc]):
  * nothing finer than the source is offered. */
 internal fun MainActivity.pickFormat(src: String, then: () -> Unit) {
-    val all = listOf("f16", "q8", "q4"); val fmts = ModelSrc.outs(src)
+    val all = listOf("f16", "i8", "q8", "q4"); val fmts = ModelSrc.outs(src)
     val labels0 = arrayOf(tr(R.string.fp16_as_made),
+        tr(R.string.int8_half_the_size_faster),
         tr(R.string.q8_half_the_size),
         tr(R.string.q4_a_quarter_lower_quality))
     val labels = fmts.map { labels0[all.indexOf(it)] }.toTypedArray()
@@ -527,7 +571,7 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
         info.text = tr(R.string.searching); more.visibility = View.GONE
         thread {
             LoraBrowse.models = forModels
-            val r = runCatching { if (hf || model == "moss" || model == "klein" || model == "klein9") LoraBrowse.searchHf(model, sort, q) to null else LoraBrowse.search(model, sort, q, cur) }
+            val r = runCatching { if (hf) LoraBrowse.searchHf(model, sort, q) to null else LoraBrowse.search(model, sort, q, cur) }
             runOnUiThread {
                 if (mine != asked) return@runOnUiThread                       // a newer search has been started since
                 r.onFailure { info.text = tr(R.string.failed) + (it.message ?: it.javaClass.simpleName) }
@@ -578,8 +622,7 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
         else civitaiGate { hf = false; keyBtn.visibility = View.VISIBLE; load(true) } }.first
     fun titleOf() = (kinds.firstOrNull { it.first == model }?.second ?: "Krea 2") + " · " + if (forModels) tr(R.string.models_2) else "LoRA"
     val titleTv = text(titleOf(), 20f, true)
-    // MOSS-Image and Klein: Hugging Face alone
-    fun sourceRows() { val civ = model != "moss" && model != "klein" && model != "klein9"; srcRow.visibility = if (civ) View.VISIBLE else View.GONE; keyBtn.visibility = if (civ && !hf) View.VISIBLE else View.GONE }
+    fun sourceRows() { keyBtn.visibility = if (!hf) View.VISIBLE else View.GONE }
     sourceRows()
     val (kindRow, _) = chips(kinds.map { it.second }, kinds.indexOfFirst { it.first == model }.coerceAtLeast(0), quiet = true, perRow = 3) { model = kinds[it].first; titleTv.text = titleOf(); sourceRows(); load(true) }
     if (!forModels) kindRow.visibility = View.GONE
@@ -587,4 +630,11 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
     val v = column(titleTv, note(help), kindRow, srcRow, keyBtn, queryEt, sortRow, list, info, more).apply { setBackgroundColor(BG) }
     dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(v) }).setPositiveButton("OK", null).setOnDismissListener { asked++ }.show()
     load(true)
+}
+
+/** Anima's modulations computed ahead for a model just made ready and chosen (a fine-tune or an INT8 copy): its folder has its own
+ *  adaln.f16, so the first picture on it would otherwise wait for them. Only while Anima is the model on screen. */
+private fun MainActivity.warmAfter(kind: String) {
+    if (kind == "anima" && prefs.getString("model", "") == "anima")
+        AnimaGen.warmMods(models.root, prefs.getInt("steps", Advanced.TURBO.steps), Advanced.tuning("anima")) { Logs.add(it) }
 }

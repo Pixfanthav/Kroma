@@ -18,7 +18,7 @@ object ModelSrc {
     private val READ = listOf("bf16", "f16", "f32", "fp8", "q8_0", "q4_0")
     fun readable(fmt: String) = fmt in READ
     /** a file that is part of a model or an add-on to it, not a whole model: LoRAs, LyCORIS, control and adapter weights */
-    private val ADDON = Regex("lora|lycoris|loha|lokr|dora|adapter|control|ip[-_]?adapter|(?<![a-z])(depth|canny|pose)(?![a-z])", RegexOption.IGNORE_CASE)
+    private val ADDON = Regex("(?<![a-z])(lora|lycoris|loha|lokr|dora)(?![a-z])|adapter|control|ip[-_]?adapter|(?<![a-z])(depth|canny|pose)(?![a-z])", RegexOption.IGNORE_CASE)
     /** the files worth offering as the model: whole models the converter reads, none much smaller than the largest (a LoRA or
      *  control file beside a 10 GB checkpoint), the best first (bf16 / fp16, fp8, Q8_0, Q4_0, fp32; the smaller of the same kind first) */
     fun offered(list: List<Src>): List<Src> {
@@ -40,7 +40,7 @@ object ModelSrc {
 
     /** the convert formats worth offering for a source: nothing finer than the source itself (a Q8_0 file as fp16 is the same
      *  weights at twice the size) */
-    fun outs(fmt: String) = when (fmt) { "q4_0" -> listOf("q4"); "q8_0" -> listOf("q8", "q4"); else -> listOf("f16", "q8", "q4") }
+    fun outs(fmt: String) = when (fmt) { "q4_0" -> listOf("q4"); "q8_0" -> listOf("i8", "q4"); else -> listOf("f16", "i8", "q4") }   // INT8 took Q8's place (0.11.0)
 
     /** the weights' type from a safetensors header: the dtype most of the bytes are in; packed 8- and 4-bit ones (U8 / I8: int8
      *  ConvRot, nvfp4, int4 ...) told apart by the file's name */
@@ -77,8 +77,8 @@ object ModelSrc {
     }
 
     /** a file on a model's page that is not the model: the text encoder, the VAE (pages often carry them beside it) */
-    fun isPart(path: String) = Regex("vae|qwen|text_?encoder|(?<![a-z])clip|(?<![a-z])u?t5|tokenizer|(?<![a-z])te[_-]|[_-]te(?![a-z])|llm|gemma|mistral", RegexOption.IGNORE_CASE)
-        .containsMatchIn(path.substringAfterLast('/')) || Regex("(^|/)(vae|text_encoder\\w*|tokenizer\\w*)/").containsMatchIn(path)
+    fun isPart(path: String) = Regex("(?<![a-z])vae(?![a-z])|qwen|text_?encoder|(?<![a-z])clip|(?<![a-z])u?t5|tokenizer|(?<![a-z])te[_-]|[_-]te(?![a-z])|(?<![a-z])llm(?![a-z])|gemma|mistral", RegexOption.IGNORE_CASE)
+        .containsMatchIn(path.substringAfterLast('/')) || Regex("(^|/)(vae|text_encoder\\w*|tokenizer\\w*)/", RegexOption.IGNORE_CASE).containsMatchIn(path)
 
     /** up to [n] bytes (fewer only at the end of the stream); readNBytes is API 33 and the app starts at 31 */
     private fun readUp(s: InputStream, n: Int): ByteArray { val b = ByteArray(n); var got = 0; while (got < n) { val r = s.read(b, got, n - got); if (r < 0) break; got += r }; return if (got == n) b else b.copyOf(got) }

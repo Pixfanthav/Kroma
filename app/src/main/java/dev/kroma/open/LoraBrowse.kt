@@ -25,8 +25,9 @@ object LoraBrowse {
     /** the sampler names sites write, as the app's */
     private fun sampler(s: String) = when (s.trim().lowercase().replace(' ', '_')) {
         "er_sde", "er-sde" -> "er_sde"; "dpm++_2m_sde", "dpmpp_2m_sde" -> "dpmpp_2m_sde"; "res_multistep" -> "res_multistep"; "unipc", "uni_pc" -> "uni_pc"; "euler_a", "euler_ancestral" -> "euler_ancestral"; "euler" -> "euler"; "dpm++_2m", "dpmpp_2m" -> "dpmpp_2m"; else -> null }
-    /** the most used sampler and scheduler, and the median CFG and steps, of a version's sample pictures (their generation data) */
-    fun metaDefaults(v: JSONObject): Advanced.Defaults? {
+    /** the most used sampler and scheduler, and the median CFG and steps, of a version's sample pictures (their generation data);
+     *  what they leave out is the [model]'s own default (a distilled Klein must not get Anima's CFG 4 and 28 steps) */
+    fun metaDefaults(v: JSONObject, model: String): Advanced.Defaults? {
         val im = v.optJSONArray("images") ?: return null
         val metas = (0 until im.length()).mapNotNull { im.optJSONObject(it)?.optJSONObject("meta") }
         if (metas.isEmpty()) return null
@@ -37,14 +38,14 @@ object LoraBrowse {
         val cfg = med(metas.mapNotNull { it.optDouble("cfgScale").takeIf { c -> !c.isNaN() && c > 0 } })
         val steps = med(metas.mapNotNull { it.optInt("steps").takeIf { s -> s > 0 }?.toDouble() })
         if (smp == null && cfg == null && steps == null) return null
-        val b = Advanced.BASE
+        val b = when (model) { "klein", "klein9" -> Advanced.KLEIN_TURBO; "moss" -> Advanced.MOSS_TURBO; "krea" -> Advanced.KREA_TURBO; "sdxl" -> Advanced.SDXL_DEFAULT; else -> Advanced.BASE }
         return Advanced.Defaults(smp ?: b.sampler, sch ?: b.scheduler, b.shift, (cfg ?: b.cfg.toDouble()).toFloat(), (steps ?: b.steps.toDouble()).toInt())
     }
 
     /** The site's sort names, in the order of the chips on screen. */
     val SORTS = listOf("Most Downloaded", "Highest Rated", "Newest")
     /** The site's name for each of the app's models. */
-    private val BASE = mapOf("anima" to "Anima", "krea" to "Krea 2", "sdxl" to "SDXL 1.0")
+    private val BASE = mapOf("anima" to "Anima", "krea" to "Krea 2", "sdxl" to "SDXL 1.0", "moss" to "MOSS Image", "klein" to "Flux.2 Klein 4B", "klein9" to "Flux.2 Klein 9B")
     // a LoRA of the ranks these models use is a few hundred MB at most; the site also lists whole merged models as "LoRA"
     const val MAX_MB = 1024
     /** a whole model: Anima ~4 GB, Krea 2 ~25 GB in bf16 (an fp32 file is twice that) */
@@ -78,7 +79,7 @@ object LoraBrowse {
             val mb = (f.optDouble("sizeKB", 0.0) / 1024).toInt()
             if (mb > maxMb()) continue
             hits.add(Hit(m.optString("name").trim(), m.optJSONObject("creator")?.optString("username") ?: "", m.optJSONObject("stats")?.optLong("downloadCount") ?: 0,
-                         mb, f.optString("name"), f.optString("downloadUrl"), "https://civitai.com/models/${m.optLong("id")}").also { it.words = v.optJSONArray("trainedWords")?.let { w -> (0 until w.length()).map { w.optString(it).trim() }.filter { it.isNotEmpty() } }.orEmpty(); if (models) { it.defaults = metaDefaults(v); it.srcs = srcs; it.fmt = pickSrc!!.fmt } })
+                         mb, safeName(f.optString("name")), f.optString("downloadUrl"), "https://civitai.com/models/${m.optLong("id")}").also { it.words = v.optJSONArray("trainedWords")?.let { w -> (0 until w.length()).map { w.optString(it).trim() }.filter { it.isNotEmpty() } }.orEmpty(); if (models) { it.defaults = metaDefaults(v, model); it.srcs = srcs; it.fmt = pickSrc!!.fmt } })
         }
         return hits to o.optJSONObject("metadata")?.optString("nextCursor")?.takeIf { it.isNotEmpty() }
     }
@@ -129,8 +130,13 @@ object LoraBrowse {
         when { code in 300..399 && loc != null -> false; code == 401 || code == 403 -> true; else -> null }
     }
 
-    /** Fetches the file; the site redirects to its storage. 401 means the author requires a login. */
-    fun download(hit: Hit, dst: File, stop: () -> Boolean, progress: (Long, Long) -> Unit) {
+    /** a file name from a site as a plain name: no folders, no "..", nothing a file system refuses */
+    fun safeName(name: String) = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_")
+        .trim().trimStart('.').ifEmpty { "download" }
+
+    /** Fetches the file; the site redirects to its storage. 401 means the author requires a login. [limitMb]: the largest file taken (a LoRA's by default; a model's when one is downloaded), per call: browsing LoRAs meanwhile
+     *  no longer changes it */
+    fun download(hit: Hit, dst: File, stop: () -> Boolean, limitMb: Int = MAX_MB, progress: (Long, Long) -> Unit) {
         val (code, loc) = if (hit.repo != null) 302 to hit.url else ask(hit.url)
         if (code == 401 || code == 403) throw java.io.IOException(LOGIN)
         if (code !in 300..399 || loc == null) throw java.io.IOException("civitai.com answered $code")
@@ -139,14 +145,14 @@ object LoraBrowse {
         try {
             if (c.responseCode != 200) throw java.io.IOException("the file host answered ${c.responseCode}")
             val total = c.contentLengthLong; var got = 0L; var shown = 0L
-            if (total > maxMb() * 1048576L) throw java.io.IOException("the file is larger than ${maxMb()}MB")
+            if (total > limitMb * 1048576L) throw java.io.IOException("the file is larger than ${limitMb}MB")
             c.inputStream.use { i -> dst.outputStream().use { o ->
                 val buf = ByteArray(1 shl 16)
                 while (true) {
                     if (stop()) throw java.io.IOException("stopped")
                     val n = i.read(buf); if (n < 0) break
                     o.write(buf, 0, n); got += n
-                    if (got > maxMb() * 1048576L) throw java.io.IOException("the file is larger than ${maxMb()}MB")
+                    if (got > limitMb * 1048576L) throw java.io.IOException("the file is larger than ${limitMb}MB")
                     if (got - shown >= (1 shl 20)) { shown = got; progress(got, total) }
                 }
             } }

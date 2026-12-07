@@ -5,7 +5,7 @@
 <resources>
     <string name="i_have_read_and_agree">"I have read and agree to the above."</string>
     <string name="continue_button">"Continue"</string>
-    <string name="krea_2_turbo_unquantized_fp16">"Image models in fp16, Q8, Q4 and other formats, run only on this phone's NPU. Nothing you type or generate leaves the device; the only network use is downloading the model files."</string>
+    <string name="krea_2_turbo_unquantized_fp16">"Image models in fp16, INT8, Q4 and other formats, run only on this phone's NPU. Nothing you type or generate leaves the device; the only network use is downloading the model files."</string>
     <string name="before_you_start">"Before you start"</string>
     <string name="terms_english_only">""</string>
     <string name="read_the_full_license_and">"Read the full license and notices"</string>
@@ -16,7 +16,7 @@
     <string name="krea_ai_s_license_for">"Krea.ai's license for the Krea 2 model. It applies to the model, not to this app's source code."</string>
     <string name="anima_model_license">"Anima model license"</string>
     <string name="circlestone_labs_license_for_the">"CircleStone Labs' license for the Anima model. It applies to the model, not to this app's source code."</string>
-    <string name="this_phone_s_chip_is">"This phone's chip, %1$s, is not supported. Kroma runs on Snapdragon chips with a Hexagon v73, v75, v79 or v81 NPU: 8 Gen 2, 8s Gen 3, 7+ Gen 3 (v73), 8 Gen 3 (v75), 8 Elite (v79) and 8 Elite Gen 5 (v81). The engine is built separately for each NPU generation."</string>
+    <string name="this_phone_s_chip_is">"This phone's chip, %1$s, is not supported. Kroma runs on Snapdragon chips with a Hexagon v73, v75, v79 or v81 NPU: 8 Gen 2, 8s Gen 3, 7+ Gen 3 (v73), 8 Gen 3 (v75), 8 Elite (v79) and 8 Elite Gen 5 / 8 Gen 5 (v81). The engine is built separately for each NPU generation."</string>
     <string name="send_the_log">"Send the log"</string>
     <string name="download_on_wi_fi_only">"Download on Wi-Fi only"</string>
     <string name="free_storage">"Free storage %1$s"</string>
@@ -152,7 +152,6 @@
     <string name="adv_cfg">"CFG %1$s"</string>
     <string name="adv_cfg_help">"Above 1 the negative prompt below is used, and every step runs the model twice: a picture takes about twice as long. Anima Turbo is made for 1."</string>
     <string name="adv_reset">"Reset to defaults"</string>
-    <!-- moved from the code's inline translations (2026-11-20) -->
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"Reference pictures (edit): %d"</string>
     <string name="reference_pictures_edit_none_up_to">"Reference pictures (edit): none (up to 3)"</string>
@@ -217,6 +216,10 @@
     <string name="composing">"Composing"</string>
     <string name="rendering_the_sound">"Rendering the sound"</string>
     <string name="decoding_the_audio">"Decoding the audio"</string>
+    <string name="yue_song_so_far">"%s of song"</string>
+    <string name="yue_elapsed">"%s elapsed"</string>
+    <string name="yue_left">"about %s left"</string>
+    <string name="yue_tokens">"%,d tokens"</string>
     <string name="done_s_seed_d_saved_to_2" formatted="false">"Done %s · seed %d · saved to Music/Kroma"</string>
     <string name="translated_by_plamo_s" formatted="false">"Translated by PLaMo: %s"</string>
     <string name="saved">"Saved"</string>
@@ -265,7 +268,7 @@
     <string name="stop_2">"Stop"</string>
     <string name="converting_s" formatted="false">"Converting %s…"</string>
     <string name="converting_s_block_d_of_d" formatted="false">"Converting %s: block %d of %d"</string>
-    <string name="s_is_ready_and_chosen_for" formatted="false">"%s is ready and chosen for %s (Extended settings, Model)."</string>
+    <string name="s_is_ready_and_chosen_for" formatted="false">"%s is ready and chosen for %s."</string>
     <string name="stopped_2">"Stopped."</string>
     <string name="could_not_get_it_ready_s" formatted="false">"Could not get it ready: %s"</string>
     <string name="downloading_s_d_d_mb" formatted="false">"Downloading %s: %d / %d MB"</string>
@@ -282,6 +285,9 @@
     <string name="none_of_its_files_is_in" formatted="false">"None of its files is in a format the converter reads yet: %s"</string>
     <string name="fp16_as_made">"fp16 (as made)"</string>
     <string name="q8_half_the_size">"Q8 (half the size)"</string>
+    <string name="int8_half_the_size_faster">"INT8 (half the size, faster on the NPU)"</string>
+    <string name="int8_copy_of_a_downloaded_model">"INT8 copy of a downloaded model"</string>
+    <string name="no_downloaded_fp16_model_to_convert">"No downloaded fp16 model to copy (Anima, Krea 2, MOSS-Image or FLUX.2 Klein)."</string>
     <string name="q4_a_quarter_lower_quality">"Q4 (a quarter, lower quality)"</string>
     <string name="convert_to">"Convert to"</string>
     <string name="source_s" formatted="false">"source %s"</string>
@@ -352,7 +358,7 @@
     <string name="anima_size_rule">"Anima: sides in multiples of 16, at most %1$s tokens (16×16 pixels each) in all"</string>
     <string name="encoder">"Text encoder: "</string>
     <string name="download_through_the_hf_mirror">"Download through hf-mirror.com"</string>
-    <string name="tap_the_arrow_for_options">"Tap ▾ on a model for its options, such as the weight format (FP16, Q8, Q4). You can also skip the built-in model, download only the VAE and encoders, and bring in fine-tunes under Settings → Extended mode."</string>
+    <string name="tap_the_arrow_for_options">"Tap ▾ on a model for its options, such as the weight format (FP16, INT8, Q4). You can also skip the built-in model, download only the VAE and encoders, and bring in fine-tunes under Settings → Extended mode."</string>
     <string name="waiting_for_the_npu">"The NPU did not open yet. Trying again in %1$s s…"</string>
     <string name="opt_auto_save">"Save to gallery automatically"</string>
     <string name="opt_adult">"Adult content"</string>
@@ -382,4 +388,14 @@
     <string name="smp_uni_pc">"Predictor-corrector, good with few steps"</string>
     <string name="opt_diag_hint">"If pictures come out broken: turn this on, make one, then send the log. Slower while on."</string>
     <string name="when_something_is_wrong">"If something is wrong"</string>
+    <string name="song_title_hint">"Song title (made from the lyrics if empty)"</string>
+    <string name="edit_title">"Rename"</string>
+    <string name="album_art">"Album art"</string>
+    <string name="art_choose">"Choose a picture"</string>
+    <string name="art_remove">"Remove the art"</string>
+    <string name="no_information_for_this_picture" formatted="false">"No information for this picture"</string>
+    <string name="info_d_steps" formatted="false">"%d steps"</string>
+    <string name="info_seed_d" formatted="false">"Seed %d"</string>
+    <string name="info_made_in_s" formatted="false">"Made in %s"</string>
+    <string name="info_battery" formatted="false">"Battery %.1f → %.1f°C (%+.1f), average %.1f°C"</string>
 </resources>

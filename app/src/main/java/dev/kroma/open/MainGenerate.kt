@@ -39,7 +39,7 @@ import dev.kroma.open.MainActivity.Companion.PICK_MODEL
 import dev.kroma.open.MainActivity.Companion.REPO_URL
 import dev.kroma.open.MainActivity.Companion.modelName
 
-/* MainActivity: making pictures and videos, and what happens to them after (moved out of MainActivity.kt unchanged) */
+/* MainActivity: making pictures and videos, and what happens to them after */
 
 /** paint the inpaint mask over the start picture (at most 1024 a side; the mask is placed in the frame with the picture) */
 internal fun MainActivity.maskDialog() {
@@ -123,7 +123,8 @@ internal fun MainActivity.generate(jobs: List<Job>) {
     // the DSP refusing an open is waited for a few times (Engine.dspRetry): the wait on the screen, a stop ends it
     Engine.onWait = { sec -> if (sec > 0 && !stopRequested) status(tr(R.string.waiting_for_the_npu, sec)); !stopRequested }
     Engine.onBake = { d, n ->
-        runOnUiThread { grid.visibility = if (d < n) View.VISIBLE else View.GONE; grid.set(d, n) }
+        // the block grid alone while a LoRA is baked in (the bar comes back for the steps)
+        runOnUiThread { grid.visibility = if (d < n) View.VISIBLE else View.GONE; bar.visibility = if (d < n) View.GONE else View.VISIBLE; grid.set(d, n) }
         if (d < n) status(tr(R.string.merging_the_lora_into_the_weights).format(d + 1, n))
     }
     thread {
@@ -151,9 +152,9 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (prompt !== prompt0) Safety.refuse(prompt, jobs[k].model)?.let { Logs.add("translated prompt refused by the filter"); status(it); break }
                 val seed = seedIn ?: (System.nanoTime() and 0x7FFFFFFFFFFFL)
                 lastSeed = seed; prefs.edit().putLong("last_seed", seed).apply()
-                val tRun = System.currentTimeMillis()
+                val tRun = System.currentTimeMillis(); if (jobs[k].model != "yue") GenStats.start(this@generate)
                 Logs.add("gen ${jobs[k].model} ${w}x$h steps $steps seed $seed (${k + 1}/$count) · weights ${weightFmt(jobs[k].model)} · encoder ${models.teFmt(jobs[k].model)}" +
-                    (Advanced.custom(jobs[k].model).takeIf { Advanced.on && it.isNotEmpty() }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps
+                    (Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps
                 if (jobs[k].model == "yue") { if (makeSong(root, prompt, seed, k, count, tRun)) made++; continue }
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
@@ -233,15 +234,15 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                     if (init != null) put("denoise", dn / 100.0)
                     if (anima || Advanced.on) Advanced.tuning(if (anima) "anima" else "krea").let { t -> put("sampler", t.sampler); put("scheduler", t.scheduler); put("cfg", t.cfg); put("shift", t.shift)
                         if (t.usesCfg && t.negative.isNotEmpty()) put("negative", t.negative) }
-                    Advanced.custom(jobs[k].model).takeIf { Advanced.on && it.isNotEmpty() }?.let { put("finetune", it) }
+                    Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { put("finetune", it) }
                 }.toString()
                 if (!deliver(bmp, prompt, "kroma_$seed", meta, jobs[k].model)) continue
                 made++
-                Logs.add("done in ${hhmm((System.currentTimeMillis() - tRun) / 1000)}")
+                Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
                 // the first two finished pictures only: asking every time would be a nuisance
                 // only the trial chips (8s Gen 3, 8s Gen 4, 7+ Gen 3) are asked: their log is what tells whether they work at all
                 if (chip?.animaOnly == true) prefs.getInt("log_asks", 0).let { n -> if (n < 2) { prefs.edit().putInt("log_asks", n + 1).apply(); runOnUiThread { askTv.visibility = View.VISIBLE } } }
-                status(tr(R.string.done_in_seed, hhmm((System.currentTimeMillis() - tRun) / 1000), seed) + trNote() + if (pending.isEmpty()) "" else "\n" + tr(R.string.not_saved_yet))
+                status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote() + if (pending.isEmpty()) "" else "\n" + tr(R.string.not_saved_yet))
             }
         } catch (e: InterruptedException) {
             status(tr(R.string.stopped))
@@ -250,7 +251,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
             Logs.add("ERROR ${e.stackTraceToString().take(3000)}")
             status(tr(R.string.error) + (e.message ?: e.javaClass.simpleName) + tr(R.string.nsettings_send_the_log))
         } finally {
-            agKept?.close(); Engine.dropBaked(); Engine.vdecDrop(); Logs.diagEnd()
+            agKept?.close(); Engine.dropBaked(); Engine.vdecDrop(); Logs.diagEnd(); GenStats.stop()
             GenService.stop(this, if (made > 0) tr(if (prefs.getBoolean("auto_save", false)) R.string.picture_s_saved else R.string.picture_s_ready, made) else null)
             runOnUiThread { val then = afterRun; afterRun = null; if (made > 0 && !stopRequested) then?.let { ticker.post { it() } }
                 running = false; graphView?.let { if (it.active != "upscale") { it.active = null; it.progress = -1f; it.locked = false } }; goBtn.text = tr(R.string.generate); bar.visibility = View.INVISIBLE; lockTv.visibility = View.GONE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -266,9 +267,11 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
     runOnUiThread { bar.progress = 0; bar.isIndeterminate = true }
     status(tr(R.string.preparing))
     val custom = Custom.engineDir(root, id)
+    // a fine-tune (its own sampling, cfg and negative) -- the INT8 copy is the built-in model at another precision, not one
+    val fineTune = Custom.isFineTune(root, id)
     // the extended settings (CFG, negative) only when a fine-tune draws: the built-in models are distilled (cfg 1, one pass, no negative)
     val kt = Advanced.KLEIN_TURBO
-    val tune = if (custom != null) Advanced.tuning(id) else Advanced.Tuning(kt.sampler, kt.scheduler, kt.shift.toDouble(), kt.cfg.toDouble(), "")
+    val tune = if (fineTune) Advanced.tuning(id) else Advanced.Tuning(kt.sampler, kt.scheduler, kt.shift.toDouble(), kt.cfg.toDouble(), "")
     val x0 = KleinGen(custom ?: File(b, "engine")) { Logs.add(it) }.use { g ->
         val mine = loras.mapNotNull { (n, p) -> File(root, "lora/$id/$n").takeIf { it.isDirectory }?.let { it to p / 100f } }
         if (mine.isNotEmpty()) { g.loraSet = LoraSet.write(File(b, ".set.txt"), mine); Logs.add("lora " + mine.joinToString(", ") { "${it.first.name} ${(it.second * 100).toInt()}" }) }
@@ -303,21 +306,21 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         put("model", modelName(chip!!, id, weightFmt(id))); put("app", "Kroma"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
         if (tune.usesCfg) { put("cfg", tune.cfg); if (tune.negative.isNotEmpty()) put("negative", tune.negative) }
-        if (custom != null) Advanced.custom(id).takeIf { it.isNotEmpty() }?.let { put("finetune", it) }
+        if (fineTune) Advanced.custom(id).takeIf { it.isNotEmpty() }?.let { put("finetune", it) }
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, id)) return false
-    Logs.add("done in ${hhmm((System.currentTimeMillis() - tRun) / 1000)}")
-    status(tr(R.string.done_in_seed, hhmm((System.currentTimeMillis() - tRun) / 1000), seed) + trNote())
+    Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
+    status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
     return true
 }
 
 /**
  * One SDXL picture (SdxlGen: sdxl_bundle/): the text on the CPU, the UNet's Euler loop and the VAE on the DSP. Width 1024, the height from the
- * ratio; cfg 7, at least 20 steps (SDXL base: the step slider's Turbo counts are too few); the negative from the extended settings. True when saved.
+ * ratio; cfg 7, the slider's steps (SDXL's slider goes to 30 and starts at 25); the negative from the extended settings. True when saved.
  */
 internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed: Long, w: Int, h0: Int, k: Int, count: Int, tRun: Long, loras: List<Pair<String, Int>> = emptyList()): Boolean {
     val tune = Advanced.tuning("sdxl")      // the defaults (cfg 7) unless the extended settings are on
-    val h = h0; val steps = if (steps0 < 15) 25 else steps0; val cfg = tune.cfg.toFloat()   // any size in 64s (the engine pads a width that is not 1024's)
+    val h = h0; val steps = steps0; val cfg = tune.cfg.toFloat()   // any size in 64s (the engine pads a width that is not 1024's)
     val neg = tune.negative
     runOnUiThread { bar.progress = 0; bar.isIndeterminate = true }
     status(tr(R.string.preparing))
@@ -375,8 +378,8 @@ internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("cfg", cfg); put("width", w); put("height", h); if (neg.isNotEmpty()) put("negative", neg)
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, "sdxl")) return false
-    Logs.add("done in ${hhmm((System.currentTimeMillis() - tRun) / 1000)}")
-    status(tr(R.string.done_in_seed, hhmm((System.currentTimeMillis() - tRun) / 1000), seed) + trNote())
+    Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
+    status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
     return true
 }
 
@@ -428,11 +431,11 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     val meta = org.json.JSONObject().apply {
         put("model", modelName(chip!!, "moss", weightFmt("moss"))); put("app", "Kroma"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
-        Advanced.custom("moss").takeIf { Advanced.on && it.isNotEmpty() }?.let { put("finetune", it) }
+        Advanced.custom("moss").takeIf { Custom.isFineTune(root, "moss") }?.let { put("finetune", it) }
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, "moss")) return false
-    Logs.add("done in ${hhmm((System.currentTimeMillis() - tRun) / 1000)}")
-    status(tr(R.string.done_in_seed, hhmm((System.currentTimeMillis() - tRun) / 1000), seed) + trNote())
+    Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
+    status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
     return true
 }
 
@@ -445,11 +448,16 @@ internal fun MainActivity.makeSong(root: File, prompt: String, seed: Long, k: In
     val lyr = prompt.substringAfter('\n', "")
     val words = lyr.replace(Regex("""\[[^\]]*\]"""), "").any { it.isLetter() }
     // A song with words ends when its lyrics do: the length chips are for one without (the model rarely ends that by itself).
-    // With words: only the far guard (nudged from 3:24, cut at 5:12); without: the length chosen, never ending before 70% of it
+    // The length passed is a target that only ends a song (from 85% of it the end token gains a bonus, cut at 130%), never
+    // lengthens one. With words: the far guard (nudged from 3:24, cut at 5:12) -- a song whose model ran past its lyrics ends
+    // there; a guess from the lyrics could end one before its last line. Without words: the
+    // length chosen, never ending before 70% of it
     val secs = if (words) 240 else yueSeconds().takeIf { it > 0 } ?: 120
     val floor = if (words) 0 else yueSeconds() * 7 / 10
     Logs.add(if (words) "yue: lyrics decide the length (guard at ${secs}s)" else "yue: instrumental, ${secs}s aimed at, no end before ${floor}s")
-    val f = newSongFile(root, seed)
+    // the title as typed when the run reaches this song, else made from its first sung line
+    val songTitle = prefs.getString("song_title", "")!!.trim().take(80).ifEmpty { Yue.split(prompt).let { (s, l) -> SongTags.autoTitle(s, l) } }
+    val f = newSongFile(root, seed, songTitle)
     // the share of the whole each part takes on an 8 Gen 2 (score 15%, semantic 30%, NAR 20%, VAE 35%)
     val share = mapOf("score" to (0 to 15), "semantic" to (15 to 30), "nar" to (45 to 20), "vae" to (65 to 35))
     val names = mapOf("score" to tr(R.string.writing_the_score),
@@ -458,28 +466,44 @@ internal fun MainActivity.makeSong(root: File, prompt: String, seed: Long, k: In
         "vae" to tr(R.string.decoding_the_audio))
     runOnUiThread { bar.isIndeterminate = false; bar.max = 10000; bar.progress = 0 }
     Logs.add("yue seed $seed")
+    // The two written parts (score, semantic) have no known end: the guard is far past most songs, so it is not the bar's
+    // denominator. The score fills toward its share by the time spent; the semantic part by the song made so far (25 frames
+    // a second) against the length aimed at (no words) or toward its share (words). The sound and the decoding have a known
+    // count: their share in step, and the time left from their own pace. Each line: part n/4, what is known, the time.
+    val order = listOf("score", "semantic", "nar", "vae")
+    val aim = if (words) 0 else secs
+    var cur = ""; var t0 = 0L; var a0 = 0
     val ok = Yue.make(applicationInfo.nativeLibraryDir, root, prompt, secs, seed, f, { Logs.add(it) }, { st, a, b ->
         share[st]?.let { (s0, w) ->
-            val pct = s0 + if (b > 0) w * a.coerceAtMost(b) / b else 0
-            val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + (names[st] ?: st) + (if (b > 0 && st != "vae") " ${a.coerceAtMost(b)}/$b" else "") + " · $pct%"
+            val now = System.currentTimeMillis()
+            if (st != cur) { cur = st; t0 = now; a0 = a }
+            val frac = when (st) {
+                "score" -> ((now - t0) / 1000.0).let { it / (it + 90) }
+                "semantic" -> (a / 25.0).let { x -> if (aim > 0) (x / aim).coerceAtMost(0.97) else x / (x + 120) }
+                else -> if (b > 0) a.coerceAtMost(b).toDouble() / b else 0.0 }
+            val pct = (s0 + w * frac).toInt().coerceAtMost(s0 + w)
+            val detail = when (st) {
+                "score" -> tr(R.string.yue_tokens).format(a)
+                "semantic" -> tr(R.string.yue_song_so_far).format(hhmm((a / 25).toLong()))
+                "nar", "vae" -> if (b > 0) "${a.coerceAtMost(b)}/$b" else null
+                else -> null }
+            val time = if ((st == "nar" || st == "vae") && a > a0 && b > a)
+                tr(R.string.yue_left).format(hhmm(((now - t0).toDouble() / (a - a0) * (b - a) / 1000).toLong()))
+                else tr(R.string.yue_elapsed).format(hhmm((now - tRun) / 1000))
+            val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") +
+                listOfNotNull("${order.indexOf(st) + 1}/4 " + (names[st] ?: st), detail, time).joinToString(" · ")
             if (!stopRequested) status(line)
             runOnUiThread { bar.setProgress(pct * 100, true) }
             GenService.update(this, line, pct, 100)
         }
     }, stop = { stopRequested }, floor = floor)
     if (!ok) { status(tr(R.string.stopped)); return false }
-    saveSongInputs(f, prompt, seed, yueSeconds())
-    runCatching {
-        val cv = android.content.ContentValues().apply {
-            put(MediaStore.Audio.Media.DISPLAY_NAME, f.name); put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-            put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Kroma")
-        }
-        contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv)?.let { u -> contentResolver.openOutputStream(u)?.use { o -> f.inputStream().use { it.copyTo(o) } } }
-    }.onFailure { Logs.add("song not put in Music: ${it.message}") }
+    saveSongInputs(f, prompt, seed, yueSeconds(), songTitle)
+    exportSong(f, true)
     // no autoplay (it could not be turned off): the song waits in the player
     runOnUiThread { loadSong(f) }
-    Logs.add("done in ${hhmm((System.currentTimeMillis() - tRun) / 1000)}")
-    status(tr(R.string.done_s_seed_d_saved_to_2).format(hhmm((System.currentTimeMillis() - tRun) / 1000), seed))
+    Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
+    status(tr(R.string.done_s_seed_d_saved_to_2).format(hhmm1(System.currentTimeMillis() - tRun), seed))
     return true
 }
 
@@ -490,7 +514,8 @@ internal fun MainActivity.deliver(bmp: Bitmap, prompt: String, name: String, met
     // the picture's text keeps the prompt as written too, and who translated it
     val meta1 = trSource?.let { src -> runCatching { org.json.JSONObject(meta0).put("prompt_original", src).put("translated_by", "PLaMo 3 Translate 0.8B").toString() }.getOrNull() } ?: meta0
     // the model's id and the LoRAs on it, for reading the settings back from the picture (applyPictureMeta)
-    val meta = runCatching { org.json.JSONObject(meta1).apply { put("model_id", model)
+    // the time and the battery's temperature over this picture, for the viewer's information panel (GenStats)
+    val meta = runCatching { org.json.JSONObject(meta1).apply { put("model_id", model); GenStats.take(this@deliver)?.let { put("gen", it) }
         loraList(model).takeIf { it.isNotEmpty() }?.let { l -> put("loras", org.json.JSONArray().also { a -> l.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p)) } }) } }.toString() }.getOrDefault(meta1)
     // an adult who turned adult content on, and a prompt with no word for a minor: the picture is shown whatever the classifier says,
     // so it is not asked. With a minor's word it still runs: a flagged picture is discarded then, for everyone
@@ -645,7 +670,8 @@ internal fun MainActivity.upscale() {
 /** the picture's weight format for its metadata: the format.txt of the blocks it ran on (a fine-tune's, else the built-in model's;
  *  none: fp16). It said fp16 for every picture, Q8 and Q4 ones included */
 internal fun MainActivity.weightFmt(id: String): String {
-    val c = Advanced.custom(id); val root = models.root
-    val dir = if (c.isNotEmpty() && File(root, "custom/$c/engine").isDirectory) File(root, "custom/$c/engine") else File(root, "${id}_bundle/engine")
-    return when (runCatching { File(dir, "format.txt").readText().trim().take(2) }.getOrDefault("")) { "q8" -> "Q8"; "q4" -> "Q4"; else -> "fp16" }
+    val root = models.root
+    // the folder the engine actually runs on (Custom.engineDir: extended mode off -> the bundle, even with a fine-tune still chosen)
+    val dir = Custom.engineDir(root, id) ?: File(root, "${id}_bundle/engine")
+    return when (runCatching { File(dir, "format.txt").readText().trim().take(2) }.getOrDefault("")) { "q8" -> "Q8"; "q4" -> "Q4"; "i8" -> "INT8"; else -> "fp16" }
 }

@@ -85,9 +85,11 @@ class Models(private val ctx: Context) {
         if (v.isEmpty()) all else v.map { it.path }.toSet().let { r -> all.filter { it.path !in r } + v }
     } ?: emptyList()
 
-    /** The weight formats a model pack comes in: "f16" (as made, the default) and the sets "<pack>~q8" / "<pack>~q4" of the manifest,
-     *  each replacing the image model's block files (and adding format.txt, which the engine reads: none = fp16). */
-    fun formats(id: String): List<String> = manifest()?.getJSONObject("sets")?.let { s -> listOf("f16") + listOf("q8", "q4").filter { s.has("$id~$it") } } ?: listOf("f16")
+    /** The weight formats a model pack comes in: "f16" (as made, the default) and the sets "<pack>~i8" / "<pack>~q4" of the manifest,
+     *  each replacing the image model's block files (and adding format.txt, which the engine reads: none = fp16). INT8 took Q8's place
+     *  (0.11.0): a "<pack>~q8" set still in the manifest is offered only to a phone that has it, so it stays whole until it changes */
+    fun formats(id: String): List<String> = manifest()?.getJSONObject("sets")?.let { s ->
+        listOf("f16") + listOf("i8", "q4").filter { s.has("$id~$it") } + listOf("q8").filter { s.has("$id~$it") && prefs.getString("fmt_have_$id", "f16") == "q8" } } ?: listOf("f16")
     fun fmt(id: String): String = prefs.getString("fmt_$id", "f16")!!.takeIf { it in formats(id) } ?: "f16"
     fun setFmt(id: String, f: String) { prefs.edit().putString("fmt_$id", f).apply() }
     /** The text encoder's own weight format, chosen apart from the image model's: "f16" or "q8" (the set "<pack>~te8", present for the
@@ -105,13 +107,13 @@ class Models(private val ctx: Context) {
         (URL(viaMirror(base + "config.json")).openConnection() as HttpURLConnection).run { connectTimeout = 8000; readTimeout = 8000; responseCode; disconnect() } } }
     private fun viaMirror(u: String) = if (hfMirror) u.replaceFirst("https://huggingface.co/", "https://hf-mirror.com/") else u
     /** Before a download: a pack whose chosen format is not the one on the phone loses the files the formats differ in (its block
-     *  files and format.txt), so the new ones come down and no fp16 run reads a format.txt left from Q8. */
+     *  files and format.txt), so the new ones come down and no fp16 run reads a format.txt left from INT8 / Q8 / Q4. */
     fun applyFormats(ids: Set<String>) {
         val m = manifest() ?: return
         for (id in ids) {
             val have = prefs.getString("fmt_have_$id", "f16")!!; val want = fmt(id)
             if (have == want) continue
-            listOf("q8", "q4").flatMap { set(m, "$id~$it") }.map { it.path }.toSet().forEach { File(root, it).delete(); File(root, "$it.part").delete() }
+            listOf("q8", "q4", "i8").flatMap { set(m, "$id~$it") }.map { it.path }.toSet().forEach { File(root, it).delete(); File(root, "$it.part").delete() }
             prefs.edit().putString("fmt_have_$id", want).apply(); Logs.add("weight format $id: $have -> $want")
         }
         for (id in ids) {

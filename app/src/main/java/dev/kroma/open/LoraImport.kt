@@ -373,6 +373,8 @@ object LoraImport {
             bases.count { sdxlModule(it) != null } to bases.count { sdxlModule(it) == null } }
         if (used == 0) error(UNSUPPORTED)
         out.mkdirs(); src.copyTo(File(out, "sdxl.safetensors"), overwrite = true)
+        // its rank, alpha and trigger words for the LoRA's sheet, as the other models' conversions keep them
+        runCatching { File(out, "info.json").writeText(infoOf(src).put("source", src.name).put("pairs", used).put("skipped", left).toString()) }
         return Result(used, left)
     }
     /** the converter's fp16 weight layout of m [N x K] (row-major): per (32-row, 32-column) block, k in pairs, the 32 rows inside */
@@ -396,8 +398,9 @@ object LoraImport {
         val rows = unetTab.readLines().filter { it.isNotBlank() }.map { it.trim().split(Regex("\\s+")) }
         val op5 = rows.indices.filter { rows[it][0] == "5" }; require(op5.size == blocks.size) { "unet.tab: ${op5.size} transformer blocks" }
         class E(val rd: Reader, val down: T, val up: T, val scale: Float)
-        val raf = sets.map { RandomAccessFile(it.first, "r") }
+        val raf = ArrayList<RandomAccessFile>()
         try {
+            for (s in sets) raf.add(RandomAccessFile(s.first, "r"))
             val mods = HashMap<String, MutableList<E>>()
             for ((i, set) in sets.withIndex()) { val rd = Reader(raf[i]); val ts = rd.ts
                 for (k in ts.keys) { val suf = SDXL_DOWN.firstOrNull { k.endsWith(it) } ?: continue; val base = k.removeSuffix(suf); val mod = sdxlModule(base) ?: continue
@@ -414,7 +417,10 @@ object LoraImport {
                     val c = rows[op5[bi]][1].toInt(); val f = 4 * c
                     val kn = listOf(c to c, c to c, c to c, c to c, c to c, 2048 to c, 2048 to c, c to c, c to f, c to f, f to c); var len = 0L
                     for ((li, name) in lin.withIndex()) {
-                        val (K, N) = kn[li]; val L = mods["$blk.${if (name == "ff_up" || name == "ff_gate") "ff_net_0_proj" else name}"].orEmpty()
+                        val (K, N) = kn[li]; val L0 = mods["$blk.${if (name == "ff_up" || name == "ff_gate") "ff_net_0_proj" else name}"].orEmpty()
+                        // a pair whose sides are not this Linear's (an SD 1.5 file, a broken one) is left out rather than read past its end
+                        val L = L0.filter { e -> e.down.shape.size == 2 && e.up.shape.size == 2 && e.down.shape[1] == K && e.down.shape[0] == e.up.shape[1] && e.down.shape[0] > 0 &&
+                                e.up.shape[0] == (if (name == "ff_up" || name == "ff_gate") 2 * f else N) }
                         if (L.isEmpty()) { fw.write(loraHead(0)); len += 128; continue }
                         used++
                         val rs = L.map { it.down.shape[0] }; val R = rs.sum(); require(R <= 512) { "LoRA rank $R past 512" }; val lr = (R + 63) / 64 * 64
@@ -445,7 +451,12 @@ object LoraImport {
     fun convertKlein(src: File, out: File): Result = RandomAccessFile(src, "r").use { raf ->
         val rd = Reader(raf); val ts = rd.ts; out.mkdirs(); var done = 0; var skipped = 0
         // the width from the file's own fused Linears: 4B 3072, 9B 4096
-        val D = rd.pairs().entries.firstOrNull { it.key.endsWith("to_qkv_mlp_proj") || it.key.endsWith("linear1") || it.key.endsWith("attn.to_q") || it.key.endsWith("attn.qkv") }?.let { ts[it.value.first]!!.shape[1] } ?: 3072; val F = 3 * D
+        // the width from the file's own fused Linears (4B 3072, 9B 4096); without them, from any side of 4096 (no 4B Linear has one,
+        // every 9B block Linear does). It used to fall back to 3072 and cut a 9B file at the 4B's offsets without a word
+        val D = rd.pairs().entries.firstOrNull { it.key.endsWith("to_qkv_mlp_proj") || it.key.endsWith("linear1") || it.key.endsWith("attn.to_q") || it.key.endsWith("attn.qkv") }
+            ?.let { ts[it.value.first]!!.shape.getOrNull(1) }
+            ?: if (ts.values.any { it.shape.contains(4096) }) 4096 else 3072
+        val F = 3 * D
         fun put(n: String, a: FloatArray, b: FloatArray, sc: Float) { write(File(out, "$n.A.f16"), a); write(File(out, "$n.B.f16"), b, sc); done++ }
         // the Linears outside the blocks are computed on the CPU ([KleinGen]), a LoRA on them at any rank
         val outer = mapOf("x_embedder" to "x_embedder", "img_in" to "x_embedder", "context_embedder" to "context_embedder", "txt_in" to "context_embedder",
@@ -458,12 +469,24 @@ object LoraImport {
         for ((b0, p) in rd.pairs()) {
             outer[b0.removePrefix("transformer.").removePrefix("diffusion_model.").removePrefix("model.diffusion_model.")]?.let { n ->
                 val ta = ts[p.first]!!; val tb = ts[p.second]!!
+                if (ta.shape.size != 2 || tb.shape.size != 2 || ta.shape[0] != tb.shape[1] || ta.shape[0] == 0) { skipped++; return@let true }
                 put("outer.$n", rd.read(ta), rd.read(tb), rd.scale(b0, p.third, ta.shape[0])); return@let true } ?.let { continue }
             val m = KLEIN_KEY.matchEntire(b0) ?: run { skipped++; null } ?: continue
             val single = m.groupValues[1].startsWith("single"); val i = m.groupValues[2]; val l = m.groupValues[3]
             val ta = ts[p.first]!!; val tb = ts[p.second]!!
-            if (ta.shape.size != 2 || tb.shape.size != 2 || ta.shape[0] != tb.shape[1]) { skipped++; continue }
-            val r = ta.shape[0]; val K = ta.shape[1]; val N = tb.shape[0]; val sc = rd.scale(b0, p.third, r); val a = rd.read(ta); val b = rd.read(tb)
+            if (ta.shape.size != 2 || tb.shape.size != 2 || ta.shape[0] != tb.shape[1] || ta.shape[0] == 0) { skipped++; continue }
+            val r = ta.shape[0]; val K = ta.shape[1]; val N = tb.shape[0]
+            // the sides this model's Linear has: anything else (a FLUX.1 file, the other Klein) is left out, never cut or zero-padded
+            val fits = when {
+                single && (l == "attn.to_qkv_mlp_proj" || l == "linear1") -> K == D && N == 3 * D + 2 * F
+                single && (l == "attn.to_out" || l == "linear2") -> K == D + F && N == D
+                l == "img_attn.qkv" || l == "txt_attn.qkv" -> K == D && N == 3 * D
+                l == "ff.linear_in" || l == "ff_context.linear_in" || l == "img_mlp.0" || l == "txt_mlp.0" -> K == D && N == 2 * F
+                l == "ff.linear_out" || l == "ff_context.linear_out" || l == "img_mlp.2" || l == "txt_mlp.2" -> K == F && N == D
+                else -> K == D && N == D
+            }
+            if (!fits) { skipped++; continue }
+            val sc = rd.scale(b0, p.third, r); val a = rd.read(ta); val b = rd.read(tb)
             fun rows(n0: Int, n: Int) = b.copyOfRange(n0 * r, (n0 + n) * r)
             fun colsA(c0: Int, n: Int) = FloatArray(r * n) { a[(it / n) * K + c0 + it % n] }
             val pre = if (single) "kb.s$i" else "kb.d$i"

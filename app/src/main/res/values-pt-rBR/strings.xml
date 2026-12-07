@@ -5,7 +5,7 @@
 <resources>
     <string name="i_have_read_and_agree">"Li e concordo com o que está acima."</string>
     <string name="continue_button">"Continuar"</string>
-    <string name="krea_2_turbo_unquantized_fp16">"Modelos de imagem em fp16, Q8, Q4 e outros formatos, rodando só na NPU deste celular. Nada do que você digita ou gera sai do aparelho; a rede só é usada para baixar os arquivos dos modelos."</string>
+    <string name="krea_2_turbo_unquantized_fp16">"Modelos de imagem em fp16, INT8, Q4 e outros formatos, rodando só na NPU deste celular. Nada do que você digita ou gera sai do aparelho; a rede só é usada para baixar os arquivos dos modelos."</string>
     <string name="before_you_start">"Antes de começar"</string>
     <string name="terms_english_only">"Os termos abaixo são mostrados só em inglês."</string>
     <string name="read_the_full_license_and">"Ler as licenças e avisos completos"</string>
@@ -16,7 +16,7 @@
     <string name="krea_ai_s_license_for">"A licença da Krea.ai para o modelo Krea 2. Vale para o modelo, não para o código-fonte deste app."</string>
     <string name="anima_model_license">"Licença do modelo Anima"</string>
     <string name="circlestone_labs_license_for_the">"A licença da CircleStone Labs para o modelo Anima. Vale para o modelo, não para o código-fonte deste app."</string>
-    <string name="this_phone_s_chip_is">"O chip deste celular, %1$s, não é compatível. O Kroma roda em chips Snapdragon com NPU Hexagon v73, v75, v79 ou v81: 8 Gen 2, 8s Gen 3, 7+ Gen 3 (v73), 8 Gen 3 (v75), 8 Elite (v79) e 8 Elite Gen 5 (v81). O motor é compilado separadamente para cada geração de NPU."</string>
+    <string name="this_phone_s_chip_is">"O chip deste celular, %1$s, não é compatível. O Kroma roda em chips Snapdragon com NPU Hexagon v73, v75, v79 ou v81: 8 Gen 2, 8s Gen 3, 7+ Gen 3 (v73), 8 Gen 3 (v75), 8 Elite (v79) e 8 Elite Gen 5 / 8 Gen 5 (v81). O motor é compilado separadamente para cada geração de NPU."</string>
     <string name="send_the_log">"Enviar o log"</string>
     <string name="download_on_wi_fi_only">"Baixar só no Wi-Fi"</string>
     <string name="free_storage">"Espaço livre %1$s"</string>
@@ -152,7 +152,6 @@
     <string name="adv_cfg">"CFG %1$s"</string>
     <string name="adv_cfg_help">"Acima de 1 o prompt negativo abaixo é usado, e cada passo roda o modelo duas vezes: uma imagem leva mais ou menos o dobro. O Anima Turbo é feito para 1."</string>
     <string name="adv_reset">"Restaurar padrões"</string>
-    <!-- moved from the code's inline translations (2026-11-20) -->
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"Imagens de referência (edição): %d"</string>
     <string name="reference_pictures_edit_none_up_to">"Imagens de referência (edição): nenhuma (até 3)"</string>
@@ -217,6 +216,10 @@
     <string name="composing">"Compondo"</string>
     <string name="rendering_the_sound">"Gerando o áudio"</string>
     <string name="decoding_the_audio">"Decodificando o áudio"</string>
+    <string name="yue_song_so_far">"%s de música"</string>
+    <string name="yue_elapsed">"%s decorrido"</string>
+    <string name="yue_left">"faltam cerca de %s"</string>
+    <string name="yue_tokens">"%,d tokens"</string>
     <string name="done_s_seed_d_saved_to_2" formatted="false">"Pronto em %s · semente %d · salvo em Music/Kroma"</string>
     <string name="translated_by_plamo_s" formatted="false">"Traduzido pelo PLaMo: %s"</string>
     <string name="saved">"Salvo"</string>
@@ -265,7 +268,7 @@
     <string name="stop_2">"Parar"</string>
     <string name="converting_s" formatted="false">"Convertendo %s…"</string>
     <string name="converting_s_block_d_of_d" formatted="false">"Convertendo %s: bloco %d de %d"</string>
-    <string name="s_is_ready_and_chosen_for" formatted="false">"%s está pronto e escolhido para %s (Configurações estendidas → Modelo)."</string>
+    <string name="s_is_ready_and_chosen_for" formatted="false">"%s está pronto e escolhido para %s."</string>
     <string name="stopped_2">"Parado."</string>
     <string name="could_not_get_it_ready_s" formatted="false">"Não foi possível preparar: %s"</string>
     <string name="downloading_s_d_d_mb" formatted="false">"Baixando %s: %d / %d MB"</string>
@@ -282,6 +285,9 @@
     <string name="none_of_its_files_is_in" formatted="false">"Nenhum dos arquivos está em um formato que o conversor já lê: %s"</string>
     <string name="fp16_as_made">"fp16 (como foi feito)"</string>
     <string name="q8_half_the_size">"Q8 (metade do tamanho)"</string>
+    <string name="int8_half_the_size_faster">"INT8 (metade do tamanho, mais rápido na NPU)"</string>
+    <string name="int8_copy_of_a_downloaded_model">"Cópia INT8 de um modelo baixado"</string>
+    <string name="no_downloaded_fp16_model_to_convert">"Nenhum modelo fp16 baixado para copiar (Anima, Krea 2, MOSS-Image ou FLUX.2 Klein)."</string>
     <string name="q4_a_quarter_lower_quality">"Q4 (um quarto, qualidade menor)"</string>
     <string name="convert_to">"Converter para"</string>
     <string name="source_s" formatted="false">"origem %s"</string>
@@ -352,7 +358,7 @@
     <string name="anima_size_rule">"Anima: lados em múltiplos de 16, no máximo %1$s tokens (de 16×16 pixels) no total"</string>
     <string name="encoder">"Codificador de texto: "</string>
     <string name="download_through_the_hf_mirror">"Baixar pelo hf-mirror.com"</string>
-    <string name="tap_the_arrow_for_options">"Toque em ▾ em um modelo para ver as opções, como o formato dos pesos (FP16, Q8, Q4). Também dá para pular o modelo integrado, baixar só o VAE e os codificadores e trazer ajustes finos em Ajustes → Modo estendido."</string>
+    <string name="tap_the_arrow_for_options">"Toque em ▾ em um modelo para ver as opções, como o formato dos pesos (FP16, INT8, Q4). Também dá para pular o modelo integrado, baixar só o VAE e os codificadores e trazer ajustes finos em Ajustes → Modo estendido."</string>
     <string name="waiting_for_the_npu">"A NPU ainda não abriu. Tentando de novo em %1$s s…"</string>
     <string name="opt_auto_save">"Salvar na galeria automaticamente"</string>
     <string name="opt_adult">"Conteúdo adulto"</string>
@@ -382,4 +388,14 @@
     <string name="smp_uni_pc">"Preditor-corretor, bom com poucos passos"</string>
     <string name="opt_diag_hint">"Se as imagens saírem com defeito: ative, gere uma e envie o log. Fica mais lento enquanto ativado."</string>
     <string name="when_something_is_wrong">"Se algo der errado"</string>
+    <string name="song_title_hint">"Título (vazio: criado a partir da letra)"</string>
+    <string name="edit_title">"Renomear"</string>
+    <string name="album_art">"Capa"</string>
+    <string name="art_choose">"Escolher uma imagem"</string>
+    <string name="art_remove">"Remover a capa"</string>
+    <string name="no_information_for_this_picture" formatted="false">"Sem informações desta imagem"</string>
+    <string name="info_d_steps" formatted="false">"%d passos"</string>
+    <string name="info_seed_d" formatted="false">"Semente %d"</string>
+    <string name="info_made_in_s" formatted="false">"Feita em %s"</string>
+    <string name="info_battery" formatted="false">"Bateria %.1f → %.1f°C (%+.1f), média %.1f°C"</string>
 </resources>

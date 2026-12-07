@@ -39,7 +39,7 @@ import dev.kroma.open.MainActivity.Companion.PICK_MODEL
 import dev.kroma.open.MainActivity.Companion.REPO_URL
 import dev.kroma.open.MainActivity.Companion.modelName
 
-/* MainActivity: the model button: families, versions, the picker and its gear (moved out of MainActivity.kt unchanged) */
+/* MainActivity: the model button: families, versions, the picker and its gear */
 
 /** a model pack's family ("Krea 2", "Anima") and version ("Turbo"): the pack's name is the two together */
 // a pack id is its kind's id or starts with it (older lists had variants such as "krea_…")
@@ -78,7 +78,8 @@ internal fun MainActivity.modelPicker(installed: List<Models.Pack>, done: (Int, 
             // a pack kept without its built-in model offers only the fine-tunes brought in for it (in any mode)
             val vs = installed.withIndex().filter { familyOf(it.value) == families[f] }.flatMap { (i, p) ->
                 (if (models.hasBase(p.id)) listOf(Triple(i, "", versionOf(p))) else emptyList()) +
-                (if (p.id != "yue" && (Advanced.on || !models.hasBase(p.id))) Custom.list(models.root, p.id).map { Triple(i, it.name, it.name) } else emptyList()) }
+                (if (p.id != "yue") Custom.list(models.root, p.id).filter { Advanced.on || !models.hasBase(p.id) || it.i8copy }
+                    .map { Triple(i, it.name, if (it.i8copy) "${versionOf(p)}  ·  INT8" else it.name) } else emptyList()) }
                 .distinctBy { installed[it.first].id to it.second }
             if (vs.isEmpty()) { status(tr(R.string.no_model_to_draw_with_bring)); return@setAdapter }
             if (vs.size == 1) { done(vs[0].first, vs[0].second); return@setAdapter }

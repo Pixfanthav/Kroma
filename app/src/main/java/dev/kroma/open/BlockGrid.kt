@@ -26,8 +26,12 @@ class BlockGrid(ctx: Context, private val on: Int, private val off: Int) : View(
     }
 
     private fun gap() = 3 * dp
-    // up to 30 cells a row, no smaller than 7dp: 28 blocks fit one row, 60 two
-    private fun rowCells(width: Int, n: Int): Int { var k = minOf(n, 30); while (k > 1 && cell(width, k) < 7 * dp) k--; return k }
+    // as many cells a row as fit at 7dp or more (up to 40), the rows then even: 32 blocks one row on a phone, not 30 and a
+    // lone 2 below it (Klein 9B); a longer job splits into equal rows
+    private fun rowCells(width: Int, n: Int): Int {
+        var k = minOf(n, 40); while (k > 1 && cell(width, k) < 7 * dp) k--
+        val rows = (n + k - 1) / k; return (n + rows - 1) / rows
+    }
     private fun cell(width: Int, k: Int) = (width - (k - 1) * gap()) / k
 
     override fun onDraw(c: Canvas) {

@@ -39,7 +39,7 @@ import dev.kroma.open.MainActivity.Companion.PICK_MODEL
 import dev.kroma.open.MainActivity.Companion.REPO_URL
 import dev.kroma.open.MainActivity.Companion.modelName
 
-/* MainActivity: first run: language, the terms, the model server and the model download (moved out of MainActivity.kt unchanged) */
+/* MainActivity: first run: language, the terms, the model server and the model download */
 
 // ---------------------------------------------------------------- first run
 /** The very first screen: which language. Each choice is written in its own language; it can be changed later in Settings. */
@@ -208,9 +208,10 @@ internal fun MainActivity.setup() {
                 .setOnCancelListener { b.isChecked = true }.show()
         }
     }
-    /* in a model's breakdown: the weight format of its built-in model (FP16 as made, the default; Q8 / Q4 smaller). Changing it
+    /* in a model's breakdown: the weight format of its built-in model (FP16 as made, the default; INT8 / Q4 smaller). Changing it
        downloads the other block files; the old ones go when the download starts (Models.applyFormats) */
     fun fmtName(f: String) = when (f) {
+        "i8" -> tr(R.string.int8_half_the_size_faster)
         "q8" -> tr(R.string.q8_about_half_the_size_close)
         "q4" -> tr(R.string.q4_about_a_quarter_lower_quality)
         else -> tr(R.string.fp16_as_made_default) }
@@ -303,7 +304,7 @@ internal fun MainActivity.setup() {
                 val items = models.needed(c, ids)
                 val need = models.missing(items).sumOf { it.size }
                 val free = models.freeBytes()
-                if (need > free - (2L shl 30)) error(tr(R.string.not_enough_storage_to_download, gb(need), gb(free)))
+                if (need > free - Custom.SPARE) error(tr(R.string.not_enough_storage_to_download, gb(need), gb(free)))
                 Logs.add("download start: ${ids.joinToString()} · ${models.missing(items).size} files, ${gb(need)}")
                 models.offered().filter { it.isModel && it.id in ids && models.missing(models.filesOf(it.id, c)).isNotEmpty() }.forEach { models.countInstall(it.id, c) }
                 val t0 = System.currentTimeMillis(); var first = -1L

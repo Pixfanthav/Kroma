@@ -5,7 +5,7 @@
 <resources>
     <string name="i_have_read_and_agree">"上記の内容を読み、同意します。"</string>
     <string name="continue_button">"続ける"</string>
-    <string name="krea_2_turbo_unquantized_fp16">"画像モデルを fp16・Q8・Q4 などの形式で、このスマホの NPU だけで動かします。入力した文章や作った画像は端末の外に出ず、ネットワークはモデルファイルのダウンロードにだけ使います。"</string>
+    <string name="krea_2_turbo_unquantized_fp16">"画像モデルを fp16・INT8・Q4 などの形式で、このスマホの NPU だけで動かします。入力した文章や作った画像は端末の外に出ず、ネットワークはモデルファイルのダウンロードにだけ使います。"</string>
     <string name="before_you_start">"はじめる前に"</string>
     <string name="terms_english_only">"以下の条項は英語でのみ表示します。"</string>
     <string name="read_the_full_license_and">"ライセンスと告知の全文を読む"</string>
@@ -16,7 +16,7 @@
     <string name="krea_ai_s_license_for">"Krea.ai による Krea 2 モデルのライセンスです。モデルに適用され、このアプリのソースコードには適用されません。"</string>
     <string name="anima_model_license">"Anima モデルのライセンス"</string>
     <string name="circlestone_labs_license_for_the">"CircleStone Labs による Anima モデルのライセンスです。モデルに適用され、このアプリのソースコードには適用されません。"</string>
-    <string name="this_phone_s_chip_is">"この端末のチップ %1$s には対応していません。Kroma は Hexagon v73・v75・v79・v81 NPU を持つ Snapdragon で動作します: 8 Gen 2、8s Gen 3、7+ Gen 3（v73）、8 Gen 3（v75）、8 Elite（v79）、8 Elite Gen 5（v81）。エンジンは NPU の世代ごとに別々にビルドしています。"</string>
+    <string name="this_phone_s_chip_is">"この端末のチップ %1$s には対応していません。Kroma は Hexagon v73・v75・v79・v81 NPU を持つ Snapdragon で動作します: 8 Gen 2、8s Gen 3、7+ Gen 3（v73）、8 Gen 3（v75）、8 Elite（v79）、8 Elite Gen 5、8 Gen 5（v81）。エンジンは NPU の世代ごとに別々にビルドしています。"</string>
     <string name="send_the_log">"ログを送る"</string>
     <string name="download_on_wi_fi_only">"Wi-Fi のときだけダウンロード"</string>
     <string name="free_storage">"空き容量 %1$s"</string>
@@ -152,7 +152,6 @@
     <string name="adv_cfg">"CFG %1$s"</string>
     <string name="adv_cfg_help">"1 より大きいと下のネガティブプロンプトを使い、ステップごとにモデルを 2 回動かすため時間が約 2 倍になります。Anima Turbo は 1 向けです。"</string>
     <string name="adv_reset">"既定値に戻す"</string>
-    <!-- moved from the code's inline translations (2026-11-20) -->
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"参照画像（編集）: %d 枚"</string>
     <string name="reference_pictures_edit_none_up_to">"参照画像（編集）: なし（最大 3 枚）"</string>
@@ -217,6 +216,10 @@
     <string name="composing">"作曲中"</string>
     <string name="rendering_the_sound">"音を生成中"</string>
     <string name="decoding_the_audio">"音声をデコード中"</string>
+    <string name="yue_song_so_far">"%s分"</string>
+    <string name="yue_elapsed">"%s経過"</string>
+    <string name="yue_left">"残り約 %s"</string>
+    <string name="yue_tokens">"%,dトークン"</string>
     <string name="done_s_seed_d_saved_to_2" formatted="false">"完了 %s · シード %d · Music/Kroma に保存"</string>
     <string name="translated_by_plamo_s" formatted="false">"PLaMo 翻訳: %s"</string>
     <string name="saved">"保存済み"</string>
@@ -265,7 +268,7 @@
     <string name="stop_2">"停止"</string>
     <string name="converting_s" formatted="false">"%s を変換中…"</string>
     <string name="converting_s_block_d_of_d" formatted="false">"%s を変換中: ブロック %d / %d"</string>
-    <string name="s_is_ready_and_chosen_for" formatted="false">"%s の準備ができ、%s 用に選びました（拡張設定のモデル）。"</string>
+    <string name="s_is_ready_and_chosen_for" formatted="false">"%s の準備ができ、%s 用に選びました。"</string>
     <string name="stopped_2">"停止しました。"</string>
     <string name="could_not_get_it_ready_s" formatted="false">"準備できませんでした: %s"</string>
     <string name="downloading_s_d_d_mb" formatted="false">"%s をダウンロード中: %d / %d MB"</string>
@@ -282,6 +285,9 @@
     <string name="none_of_its_files_is_in" formatted="false">"未対応の形式のみです: %s"</string>
     <string name="fp16_as_made">"fp16（元の品質）"</string>
     <string name="q8_half_the_size">"Q8（半分の容量）"</string>
+    <string name="int8_half_the_size_faster">"INT8（容量半分、NPUで高速）"</string>
+    <string name="int8_copy_of_a_downloaded_model">"ダウンロード済みモデルのINT8コピーを作成"</string>
+    <string name="no_downloaded_fp16_model_to_convert">"INT8コピーを作れるfp16モデル（Anima、Krea 2、MOSS-Image、FLUX.2 Klein）がありません。"</string>
     <string name="q4_a_quarter_lower_quality">"Q4（4 分の 1、品質低め）"</string>
     <string name="convert_to">"変換形式"</string>
     <string name="source_s" formatted="false">"元 %s"</string>
@@ -352,7 +358,7 @@
     <string name="anima_size_rule">"Anima：辺は 16 の倍数、合計 %1$s トークン（1 トークン 16×16 ピクセル）以下にしてください"</string>
     <string name="encoder">"テキストエンコーダー: "</string>
     <string name="download_through_the_hf_mirror">"hf-mirror.com から取得"</string>
-    <string name="tap_the_arrow_for_options">"モデルの ▾ を押すと、重みの形式（FP16・Q8・Q4）などの設定が開きます。内蔵モデルを入れずに VAE とエンコーダーだけを取得し、設定 → 拡張モードからファインチューンだけを使うこともできます。"</string>
+    <string name="tap_the_arrow_for_options">"モデルの ▾ を押すと、重みの形式（FP16・INT8・Q4）などの設定が開きます。内蔵モデルを入れずに VAE とエンコーダーだけを取得し、設定 → 拡張モードからファインチューンだけを使うこともできます。"</string>
     <string name="waiting_for_the_npu">"NPU がまだ開けません。%1$s 秒後にもう一度試します…"</string>
     <string name="opt_auto_save">"ギャラリーに自動保存"</string>
     <string name="opt_adult">"成人向けコンテンツの表示"</string>
@@ -382,4 +388,14 @@
     <string name="smp_uni_pc">"予測子・修正子、少ステップ向き"</string>
     <string name="opt_diag_hint">"画像が崩れる場合は、オンにして 1 枚作成してからログを送ってください。オンの間は遅くなります。"</string>
     <string name="when_something_is_wrong">"問題があるとき"</string>
+    <string name="song_title_hint">"曲名（空欄なら歌詞から作成）"</string>
+    <string name="edit_title">"曲名を変更"</string>
+    <string name="album_art">"アルバムアート"</string>
+    <string name="art_choose">"画像を選ぶ"</string>
+    <string name="art_remove">"アートを外す"</string>
+    <string name="no_information_for_this_picture" formatted="false">"この画像の情報はありません"</string>
+    <string name="info_d_steps" formatted="false">"%dステップ"</string>
+    <string name="info_seed_d" formatted="false">"シード %d"</string>
+    <string name="info_made_in_s" formatted="false">"生成時間 %s"</string>
+    <string name="info_battery" formatted="false">"バッテリー %.1f → %.1f°C (%+.1f)、平均 %.1f°C"</string>
 </resources>

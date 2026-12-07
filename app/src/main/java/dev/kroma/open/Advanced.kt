@@ -80,8 +80,9 @@ object Advanced {
     var nodeGraph: Boolean get() = p.getBoolean("node_graph", false); set(v) { p.edit().putBoolean("node_graph", v).apply() }
     /** how chosen LoRAs reach the blocks (Engine's loraMode): "run", "bake" (copy kept) or "bake_once" (copy removed after) */
     var loraMode: String get() = p.getString("lora_mode", "run") ?: "run"; set(v) { p.edit().putString("lora_mode", v).apply() }
-    /** what a fine-tune is converted to: "f16" (as the model was made), "q8" (half the size; the 8-bit choice) or "q4" (a quarter, lower quality) */
-    var convertFormat: String get() = (p.getString("convert_format", "f16") ?: "f16").let { if (it == "i8") "q8" else it }; set(v) { p.edit().putString("convert_format", v).apply() }
+    /** what a fine-tune is converted to: "f16" (as the model was made), "q8" (half the size), "i8" (INT8 W8A8: half the size and
+     *  faster on the NPU) or "q4" (a quarter, lower quality) */
+    var convertFormat: String get() = p.getString("convert_format", "f16") ?: "f16"; set(v) { p.edit().putString("convert_format", v).apply() }
     /** the fine-tune (Custom) that draws for a model ("anima" / "krea"), "" for the bundle's own */
     fun custom(kind: String) = p.getString("custom_$kind", "") ?: ""
     fun setCustom(kind: String, name: String) { p.edit().putString("custom_$kind", name).apply() }

@@ -12,6 +12,6 @@ For developers. To just use the app, install the APK instead.
 3. `./gradlew assembleGithubDebug`. `assembleStoreDebug` builds the app-store edition instead: it has no setting for
    pictures the content filter flagged and no "close other apps".
 
-The model files are downloaded by the app from the Hugging Face repositories listed in the README. `tools/serve_models.py`
+The model files are downloaded by the app from the Hugging Face repositories listed in `docs/HOW_IT_WORKS.md`. `tools/serve_models.py`
 serves a local folder with a `manifest.json` for testing the downloader, and `tools/export_nsfw.py` exports the content
 classifier.

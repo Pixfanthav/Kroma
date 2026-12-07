@@ -16,7 +16,7 @@ come with the app or that the app downloads. The models' own licenses and notice
      JetBrains s.r.o. and Kotlin contributors, Apache-2.0.
    - The Kroma engine (libkengine.so, libkblock.so, libkconv.so and the DSP libraries libkengine_skel_v*.so): Kroma's own code, GPL-3.0 with the
      additional permission in LICENSE.NOTE.md. It talks to the phone's own DSP system interfaces (FastRPC, QuRT, HAP).
-     Its HMX instruction forms, DMA descriptor format and DSP power request values follow llama.cpp's Hexagon backend
+     Its HMX instruction forms (fp16 and W8A8 INT8) and W8A8 scheme, DMA descriptor format and DSP power request values follow llama.cpp's Hexagon backend
      (ggml-hexagon, Copyright (c) 2023-2026 The ggml authors, MIT); its FastRPC interface follows quic/fastrpc
      (Copyright (c) Qualcomm Innovation Center, Inc., BSD-3-Clause). See LICENSE.NOTE.md in the source repository.
 
