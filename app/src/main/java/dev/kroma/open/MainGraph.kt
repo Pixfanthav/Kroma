@@ -153,7 +153,7 @@ internal fun MainActivity.editNode(n: Graph.Node, done: () -> Unit) {
             val f = n.p["path"]?.let { File(it) }?.takeIf { it.isFile }
             f?.let { thumbOf(it, px(220)) }?.let { b -> box.addView(ImageView(this).apply { setImageBitmap(b); adjustViewBounds = true; maxHeight = px(220) }) }
             box.addView(button(if (f == null) tr(R.string.choose_a_picture) else tr(R.string.another_picture)) {
-                graphImageNode = n.id; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_GRAPH_IMAGE) })
+                graphImageNode = n.id; pickPictures(1, PICK_GRAPH_IMAGE) })
             if (f != null) box.addView(button(tr(R.string.clear_2)) { f.delete(); n.p["path"] = ""; graph?.let { Graph.save(graphFile(), it) }; route() })
         }
         "save" -> { val pic = lastBitmap

@@ -82,9 +82,39 @@ class MainActivity : Activity() {
         val box = startThumbs ?: return; box.removeAllViews()
         val files = if (loraModel == "yue" || loraModel == "moss") emptyList() else imgRefs()
         val hh = if (files.size <= 1) px(280) else px(150)      // a single start picture is looked at, references are a row
-        for (f in files) thumbOf(f, hh)?.let { b -> box.addView(ImageView(this).apply {
-            setImageBitmap(b); adjustViewBounds = true; maxHeight = hh; maxWidth = if (files.size <= 1) px(520) else px(160); setPadding(0, 0, px(8), 0) }) }
+        val klein = loraModel.startsWith("klein")
+        for (f in files) thumbOf(f, hh)?.let { b ->
+            val iv = ImageView(this).apply { setImageBitmap(b); adjustViewBounds = true; maxHeight = hh; maxWidth = if (files.size <= 1) px(520) else px(160) }
+            if (!klein) { iv.setPadding(0, 0, px(8), 0); box.addView(iv); return@let }
+            // Klein: each reference has its own ✕, so one can go without picking the others again
+            val x = TextView(this).apply { text = "✕"; textSize = 15f; setTextColor(android.graphics.Color.WHITE); gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xB0000000.toInt()) }
+                contentDescription = tr(R.string.remove_this_reference)
+                setOnClickListener { if (!running) { removeRef(f); route() } } }
+            box.addView(android.widget.FrameLayout(this).apply { setPadding(0, 0, px(8), 0); addView(iv)
+                addView(x, android.widget.FrameLayout.LayoutParams(px(30), px(30), Gravity.TOP or Gravity.END).apply { setMargins(px(4), px(4), px(4), px(4)) }) })
+        }
         box.visibility = if (box.childCount > 0) View.VISIBLE else View.GONE
+    }
+    /** Klein's three reference slots in order: imgStart first, then the two after it */
+    /** Pictures picked with their albums in view and no permission asked: the system photo picker (Android 13 and later), else the
+     *  gallery app's pick, else the file picker. Only the picked pictures reach the app. */
+    internal fun pickPictures(max: Int, code: Int) {
+        val tries = mutableListOf<Intent>()
+        if (android.os.Build.VERSION.SDK_INT >= 33) tries += Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+            .apply { if (max > 1) putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(max, android.provider.MediaStore.getPickImagesMaxLimit())) }
+        tries += Intent(Intent.ACTION_PICK).setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, max > 1)
+        tries += Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, max > 1)
+        for (t in tries) if (runCatching { startActivityForResult(t, code) }.isSuccess) return
+        Logs.add("no picture picker")
+    }
+    internal fun refSlots() = listOf(imgStart(), File(cacheDir, "img_ref2.img"), File(cacheDir, "img_ref3.img"))
+    /** one reference out, the rest moved up so they stay in the first slots (imgStart is always the first reference) */
+    internal fun removeRef(f: File) {
+        if (f == imgStart()) imgMask().delete()          // a mask belongs to the picture it was painted on
+        f.delete()
+        val s = refSlots(); s.filter { it.isFile }.forEachIndexed { i, g -> if (g != s[i]) g.renameTo(s[i]) }
+        Logs.add("reference removed: ${imgRefs().size} left")
     }
     /** a small copy of a picture file (about [h] pixels high), decoded subsampled */
     internal fun thumbOf(f: File, h: Int): android.graphics.Bitmap? = runCatching {
@@ -113,8 +143,8 @@ class MainActivity : Activity() {
     internal fun imgRefs() = listOf(imgStart(), File(cacheDir, "img_ref2.img"), File(cacheDir, "img_ref3.img")).filter { it.isFile }
     /** the start picture's button: img2img's start for Krea 2 / Anima, the reference to edit for FLUX.2 Klein (KleinGen.Ref) */
     internal fun startLabel(): String = if (loraModel.startsWith("klein"))
-        (if (imgStart().isFile) tr(R.string.reference_pictures_edit_d).format(imgRefs().size)
-         else tr(R.string.reference_pictures_edit_none_up_to))
+        imgRefs().size.let { n -> when { n == 0 -> tr(R.string.reference_pictures_edit_none_up_to)
+            n < 3 -> tr(R.string.reference_pictures_add_d).format(n); else -> tr(R.string.reference_pictures_edit_d).format(n) } }
         else if (imgStart().isFile) tr(R.string.start_image_set)
         else tr(R.string.start_image_none_text_to_image)
     internal fun denoisePct() = prefs.getInt("denoise", 60)
@@ -604,9 +634,10 @@ class MainActivity : Activity() {
         // Krea 2 / Anima: a start picture (img2img) and how much of it is redrawn: the steps before that are skipped, the picture noised to where they end
         imgStartBtn = button(startLabel()) {
             if (running) return@button
-            if (imgStart().isFile) { imgRefs().forEach { it.delete() }; imgMask().delete(); route() }
-            else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, loraModel.startsWith("klein")), PICK_IMG_START)
+            // Klein: the button adds references until there are three (each one goes with its own ✕); img2img: one start picture, a tap clears it
+            if (loraModel.startsWith("klein") && imgRefs().size >= 3) { status(tr(R.string.up_to_3_references_remove_one)); return@button }
+            if (!loraModel.startsWith("klein") && imgStart().isFile) { imgRefs().forEach { it.delete() }; imgMask().delete(); route() }
+            else pickPictures(if (loraModel.startsWith("klein")) refSlots().count { !it.isFile } else 1, PICK_IMG_START)
         }
         startThumbs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(4), 0, px(4)); visibility = View.GONE }
         maskBtn = button(if (imgMask().isFile) tr(R.string.mask_painted)
@@ -771,11 +802,13 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == PICK_IMG_START && resultCode == RESULT_OK && (uri != null || data?.clipData != null)) {
-            imgMask().delete()           // a mask belongs to the picture it was painted on
-            // Klein takes up to three references (a multiple pick): the first in imgStart, the others after it (imgRefs)
+            // Klein takes up to three references (a multiple pick): the first in imgStart, the others after it (imgRefs). Picked
+            // pictures go into the free slots after the ones already there; img2img's single start picture is replaced
             val uris = data?.clipData?.let { c -> (0 until c.itemCount).map { c.getItemAt(it).uri } } ?: listOfNotNull(uri)
-            val dst = listOf(imgStart(), File(cacheDir, "img_ref2.img"), File(cacheDir, "img_ref3.img")); dst.forEach { it.delete() }
-            for ((i, u) in uris.take(3).withIndex()) runCatching { contentResolver.openInputStream(u)?.use { inp -> dst[i].outputStream().use { o -> inp.copyTo(o) } }; upright(dst[i]) }
+            val dst = if (loraModel.startsWith("klein")) refSlots().filter { !it.isFile }
+                      else { imgMask().delete(); refSlots().onEach { it.delete() } }   // a mask belongs to the picture it was painted on
+            if (uris.size > dst.size) status(tr(R.string.up_to_3_references_remove_one))
+            for ((i, u) in uris.take(dst.size).withIndex()) runCatching { contentResolver.openInputStream(u)?.use { inp -> dst[i].outputStream().use { o -> inp.copyTo(o) } }; upright(dst[i]) }
                 .onFailure { Logs.add("start image ${i + 1}: ${it.message}") }
             Logs.add("start image(s) set: ${imgRefs().size}")
             route(); return

@@ -404,4 +404,7 @@
     <string name="opt_light">"Light mode"</string>
     <string name="trial_anima_first">"Trial support on this chip. Try Anima first: if Anima fails here, the other models will not work either."</string>
     <string name="info_finetune_s" formatted="false">"Fine-tune: %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"Reference pictures (edit): %d · tap to add"</string>
+    <string name="up_to_3_references_remove_one">"Up to 3 reference pictures: tap ✕ on one to remove it"</string>
+    <string name="remove_this_reference">"Remove this reference"</string>
 </resources>

@@ -404,4 +404,7 @@
     <string name="opt_light">"라이트 모드"</string>
     <string name="trial_anima_first">"이 칩은 시험 지원입니다. Anima부터 써 보세요. Anima가 안 되면 다른 모델도 되지 않습니다."</string>
     <string name="info_finetune_s" formatted="false">"파인튠: %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"참조 이미지(편집): %d장 · 눌러서 추가"</string>
+    <string name="up_to_3_references_remove_one">"참조 이미지는 최대 3장입니다. 빼려면 그림의 ✕를 누르세요"</string>
+    <string name="remove_this_reference">"이 참조 이미지 빼기"</string>
 </resources>

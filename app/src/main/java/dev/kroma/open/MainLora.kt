@@ -564,12 +564,14 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
         if (forModels) {
             AlertDialog.Builder(this).setTitle(h.name)
                 .setMessage(tr(R.string.download_s_d_mb_by_s).format(h.file, h.sizeMb, h.creator) + "\n" + h.page)
+                .setNeutralButton(tr(R.string.open_the_page)) { _, _ -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(h.page))) } }
                 .setPositiveButton(tr(R.string.download_it)) { _, _ -> pickFormat(h.fmt) { dlg?.dismiss(); downloadModel(h) } }
                 .setNegativeButton(tr(R.string.cancel), null).show()
             return
         }
         AlertDialog.Builder(this).setTitle(h.name)
             .setMessage(tr(R.string.lora_download_ask, h.sizeMb, h.creator) + "\n" + h.page)
+            .setNeutralButton(tr(R.string.open_the_page)) { _, _ -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(h.page))) } }
             .setPositiveButton(tr(R.string.download_it)) { _, _ ->
                 dlg?.dismiss(); Logs.add("lora download from ${if (h.repo != null) "hugging face" else "civitai"}, ${h.sizeMb}MB")
                 val name = h.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").trim().take(40).ifEmpty { "lora" }

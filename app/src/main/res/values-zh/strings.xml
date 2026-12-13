@@ -404,4 +404,7 @@
     <string name="opt_light">"浅色模式"</string>
     <string name="trial_anima_first">"此芯片为试验性支持。请先试用 Anima：如果 Anima 无法运行，其他模型也无法运行。"</string>
     <string name="info_finetune_s" formatted="false">"微调模型：%s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"参考图（编辑）：%d 张 · 点按添加"</string>
+    <string name="up_to_3_references_remove_one">"参考图最多 3 张：点图上的 ✕ 可移除"</string>
+    <string name="remove_this_reference">"移除此参考图"</string>
 </resources>

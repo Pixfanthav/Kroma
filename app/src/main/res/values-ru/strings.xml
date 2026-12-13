@@ -404,4 +404,7 @@
     <string name="opt_light">"Светлая тема"</string>
     <string name="trial_anima_first">"Пробная поддержка этого чипа. Сначала попробуйте Anima: если Anima здесь не работает, другие модели тоже не заработают."</string>
     <string name="info_finetune_s" formatted="false">"Дообученная модель: %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"Референсы (правка): %d · нажмите, чтобы добавить"</string>
+    <string name="up_to_3_references_remove_one">"Не больше 3 референсов: нажмите ✕ на картинке, чтобы убрать её"</string>
+    <string name="remove_this_reference">"Убрать этот референс"</string>
 </resources>

@@ -404,4 +404,7 @@
     <string name="opt_light">"Mode clair"</string>
     <string name="trial_anima_first">"Prise en charge à l\'essai sur cette puce. Essayez d\'abord Anima : si Anima échoue ici, les autres modèles ne fonctionneront pas non plus."</string>
     <string name="info_finetune_s" formatted="false">"Modèle affiné : %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"Images de référence (édition) : %d · toucher pour ajouter"</string>
+    <string name="up_to_3_references_remove_one">"3 images de référence au maximum : touchez le ✕ d\'une image pour la retirer"</string>
+    <string name="remove_this_reference">"Retirer cette référence"</string>
 </resources>

@@ -404,4 +404,7 @@
     <string name="opt_light">"ライトモード"</string>
     <string name="trial_anima_first">"このチップは試験的な対応です。まず Anima を試してください。Anima が動かない場合、ほかのモデルも動きません。"</string>
     <string name="info_finetune_s" formatted="false">"ファインチューン: %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"参照画像（編集）：%d 枚 · タップで追加"</string>
+    <string name="up_to_3_references_remove_one">"参照画像は最大 3 枚です。画像の ✕ で外せます"</string>
+    <string name="remove_this_reference">"この参照画像を外す"</string>
 </resources>

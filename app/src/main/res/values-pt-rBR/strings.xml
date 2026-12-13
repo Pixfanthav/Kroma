@@ -404,4 +404,7 @@
     <string name="opt_light">"Modo claro"</string>
     <string name="trial_anima_first">"Suporte experimental neste chip. Teste o Anima primeiro: se o Anima falhar aqui, os outros modelos também não vão funcionar."</string>
     <string name="info_finetune_s" formatted="false">"Modelo ajustado: %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"Imagens de referência (editar): %d · toque para adicionar"</string>
+    <string name="up_to_3_references_remove_one">"Até 3 imagens de referência: toque no ✕ de uma para removê-la"</string>
+    <string name="remove_this_reference">"Remover esta referência"</string>
 </resources>

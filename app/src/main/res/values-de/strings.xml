@@ -404,4 +404,7 @@
     <string name="opt_light">"Heller Modus"</string>
     <string name="trial_anima_first">"Testweise Unterstützung auf diesem Chip. Probiere zuerst Anima: Wenn Anima hier nicht läuft, laufen die anderen Modelle auch nicht."</string>
     <string name="info_finetune_s" formatted="false">"Feinabstimmung: %s"</string>
+    <string name="reference_pictures_add_d" formatted="false">"Referenzbilder (Bearbeiten): %d · tippen zum Hinzufügen"</string>
+    <string name="up_to_3_references_remove_one">"Bis zu 3 Referenzbilder: tippe auf das ✕ eines Bildes, um es zu entfernen"</string>
+    <string name="remove_this_reference">"Diese Referenz entfernen"</string>
 </resources>
