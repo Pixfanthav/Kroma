@@ -150,9 +150,10 @@ class KreaGen(
         log("  text $S tokens · ${(System.currentTimeMillis() - tEnc) / 1000}s")
         // tmlp/tproj only ever see sigma: with the model's own schedule their outputs come precomputed per step count; another
         // schedule (extended mode) has them computed for its sigmas from tpath.bf16
-        val own = tune == null || tune.scheduler == "krea"
+        val own = (tune == null || tune.scheduler == "krea") && File(kdir, "sigmas_$steps.json").isFile && File(kdir, "tvec_$steps.bin").isFile && File(kdir, "t_$steps.bin").isFile
+        val sched = if (tune == null || tune.scheduler == "krea") "simple" else tune.scheduler
         val sig = if (own) org.json.JSONArray(File(kdir, "sigmas_$steps.json").readText()).let { a -> DoubleArray(a.length()) { a.getDouble(it) } }
-                  else Sched.forSampler(tune!!.sampler, steps, tune.shift, tune.scheduler)
+                  else Sched.forSampler(tune?.sampler ?: "euler", steps, tune?.shift ?: 3.0, sched)
         val st = sig.size - 1                                             // the steps that run (the "beta" schedule can drop one)
         var tvecAll: FloatArray; var tAll: FloatArray
         if (own) { tvecAll = readF32(File(kdir, "tvec_$steps.bin")); tAll = readF32(File(kdir, "t_$steps.bin")) }
@@ -161,7 +162,7 @@ class KreaGen(
             val none = File(System.getProperty("java.io.tmpdir") ?: "/data/local/tmp", "krea_no_lora.txt").apply { writeText("") }
             val (t1, tv1) = Engine.timePath(tp, loraSet ?: none, FloatArray(st) { sig[it].toFloat() }, log) ?: error("the time path could not be computed")
             tAll = t1; tvecAll = tv1
-            log("  schedule ${tune.scheduler} shift ${tune.shift} · sampler ${tune.sampler} · cfg ${tune.cfg}")
+            log("  schedule $sched shift ${tune?.shift ?: 3.0} · sampler ${tune?.sampler ?: "euler"} · cfg ${tune?.cfg ?: 1.0}")
         }
         // a LoRA on tmlp / tproj: the path computed for these sigmas with it (from tpath.bf16, which a bundle may leave out)
         val setDirs = loraSet?.let { LoraSet.dirs(it) } ?: emptyList()

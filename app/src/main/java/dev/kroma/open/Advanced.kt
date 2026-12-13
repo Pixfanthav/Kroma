@@ -20,7 +20,8 @@ object Advanced {
     val SAMPLERS = listOf("er_sde", "euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep", "uni_pc")
     /** the line under a sampler's name in the list */
     fun samplerHint(n: String) = when (n) {
-        "er_sde" -> tr(R.string.smp_er_sde); "euler" -> tr(R.string.smp_euler); "euler_ancestral" -> tr(R.string.smp_euler_a)
+        "er_sde" -> tr(if (kind == "anima") R.string.smp_er_sde else R.string.smp_stochastic);   // "the default for Anima" under Anima only
+        "euler" -> tr(R.string.smp_euler); "euler_ancestral" -> tr(R.string.smp_euler_a)
         "dpmpp_2m" -> tr(R.string.smp_dpmpp_2m); "dpmpp_2m_sde" -> tr(R.string.smp_dpmpp_2m_sde)
         "res_multistep" -> tr(R.string.smp_res_multistep); "uni_pc" -> tr(R.string.smp_uni_pc); else -> "" }
     /** MOSS-Image: HaDeS-MOSS-Turbo (DeVilDoNia, Apache-2.0, LoRAs on the SFT: "turbo8" 8-step v0.7, "turbo4" 4-step v0.6; euler, simple,
@@ -82,7 +83,9 @@ object Advanced {
     var loraMode: String get() = p.getString("lora_mode", "run") ?: "run"; set(v) { p.edit().putString("lora_mode", v).apply() }
     /** what a fine-tune is converted to: "f16" (as the model was made), "q8" (half the size), "i8" (INT8 W8A8: half the size and
      *  faster on the NPU) or "q4" (a quarter, lower quality) */
-    var convertFormat: String get() = p.getString("convert_format", "f16") ?: "f16"; set(v) { p.edit().putString("convert_format", v).apply() }
+    var convertFormat: String
+        get() = p.getString("convert_format", if (Chip.detect()?.noFp16 == true) "i8" else "f16") ?: if (Chip.detect()?.noFp16 == true) "i8" else "f16"
+        set(v) { p.edit().putString("convert_format", v).apply() }
     /** the fine-tune (Custom) that draws for a model ("anima" / "krea"), "" for the bundle's own */
     fun custom(kind: String) = p.getString("custom_$kind", "") ?: ""
     fun setCustom(kind: String, name: String) { p.edit().putString("custom_$kind", name).apply() }
@@ -93,7 +96,7 @@ object Advanced {
     /** the engine's per-block diagnosis to the log (largest value, NaN / inf after each block; slower): a kdebug file in the engine's
      *  weights folder while on, which the engine checks each step (Anima's path), for a bug report that says which block.
      *  On by default on the chips offered only as a trial (8s, 7+: the log is what the maintainers learn from), off elsewhere; the user's own choice wins */
-    var diagLog: Boolean get() = p.getBoolean("diag_log", Chip.detect()?.animaOnly == true); set(v) { p.edit().putBoolean("diag_log", v).apply() }
+    var diagLog: Boolean get() = p.getBoolean("diag_log", Chip.detect()?.let { it.animaOnly || it.noFp16 } == true); set(v) { p.edit().putBoolean("diag_log", v).apply() }
 
     /** The sampling settings in effect for one picture: the defaults when the mode is off. */
     class Tuning(val sampler: String, val scheduler: String, val shift: Double, val cfg: Double, val negative: String) {

@@ -144,10 +144,15 @@ internal fun MainActivity.settings() {
     val auto = toggle(tr(R.string.opt_auto_save), prefs.getBoolean("auto_save", false)) { prefs.edit().putBoolean("auto_save", it).apply(); it }
     // language: the phone's, or one picked here. The screen is rebuilt at once; not while something is running.
     // (no "system" chip: the first screen always picks one, and a phone language the app lacks fell back to English anyway)
-    val langs = listOf("en", "ko", "zh", "zh-TW", "ja", "ru", "es", "pt-BR")
-    val (langRow, _) = chips(listOf("English", "한국어", "简体中文", "繁體中文", "日本語", "Русский", "Español", "Português"), langs.indexOf(Lang.now()).coerceAtLeast(0), quiet = true, perRow = 4, textSp = 11.5f) { i ->   // "Português" was cut at 14 sp and 12.5 sp, four a row (8 Gen 2)
+    val langs = listOf("en", "ko", "zh", "zh-TW", "ja", "ru", "es", "pt-BR", "de", "fr")
+    val (langRow, _) = chips(listOf("English", "한국어", "简体中文", "繁體中文", "日本語", "Русский", "Español", "Português", "Deutsch", "Français"), langs.indexOf(Lang.now()).coerceAtLeast(0), quiet = true, perRow = 4, textSp = 11.5f) { i ->   // "Português" was cut at 14 sp and 12.5 sp, four a row (8 Gen 2)
         if (running || langs[i] == Lang.code) return@chips
         Lang.set(this, langs[i]); Logs.add("language ${langs[i].ifEmpty { "system" }}"); dlg?.dismiss(); route()
+    }
+    // dark or light: the platform theme changes with it, so the activity is made again (not while something is running)
+    val light = toggle(tr(R.string.opt_light), Look.light) { want ->
+        if (running) Look.light
+        else { Look.set(this, want); Logs.add("light look $want"); dlg?.dismiss(); recreate(); want }
     }
     // the stack spaces its children itself, so the edition without the setting leaves it out of the list rather than out of the view
     // the advanced mode: switching it rebuilds the main screen, so the badge appears or goes at once
@@ -164,7 +169,7 @@ internal fun MainActivity.settings() {
         setSpan(android.text.style.ForegroundColorSpan(MUTED), at, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
     // the switch and "send the log" together at the foot: they are used one after the other
-    val box = column(*listOfNotNull(note(tr(R.string.language)), langRow, auto.view, adult.view.takeIf { BuildConfig.ADULT_OPTION }, adv.view,
+    val box = column(*listOfNotNull(note(tr(R.string.language)), langRow, light.view, auto.view, adult.view.takeIf { BuildConfig.ADULT_OPTION }, adv.view,
         button(tr(R.string.models)) { if (!running) { dlg?.dismiss(); setup() } },
         button(tr(R.string.license_and_notices)) { notices() },
         note(tr(R.string.when_something_is_wrong)), diag.view,
@@ -289,12 +294,13 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
         when (loraModel) {
             "moss" -> note(tr(R.string.these_apply_to_moss_image_turbo))
             "krea" -> note(tr(R.string.these_apply_to_krea_2_the))
-            "klein", "klein9", "sdxl" -> null          // no per-model line: the Anima wording would be wrong for them
+            "klein", "klein9", "zimage", "sdxl" -> null          // no per-model line: the Anima wording would be wrong for them
             else -> note(tr(R.string.these_apply_to_anima_a_turbo))
         },
         // Klein and SDXL run their own sampling loops: only CFG and the negative apply to them
         *(if (ownLoop) arrayOf<View>(half(cfgTv, cfgSb)) else arrayOf(samplerRow, schedRow, row(half(shiftTv, shiftSb), half(cfgTv, cfgSb)))),
-        note(tr(R.string.adv_cfg_help)), graphBtn, heatBtn, stopBtn,
+        // the turbo line is Anima's own: under another model it read as if that model were made for 1 too
+        note(tr(R.string.adv_cfg_help) + if (loraModel == "anima") " " + tr(R.string.adv_cfg_anima) else ""), graphBtn, heatBtn, stopBtn,
         button(tr(R.string.adv_reset)) {
             Advanced.resetSampling()
             rebuild()

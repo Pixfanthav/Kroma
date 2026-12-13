@@ -7,4 +7,11 @@
         <item name="android:navigationBarColor">@color/kroma_bg</item>
         <item name="android:windowSplashScreenBackground">@color/kroma_bg</item>
     </style>
+    <style name="Kroma.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kroma_bg_light</item>
+        <item name="android:colorBackground">@color/kroma_bg_light</item>
+        <item name="android:statusBarColor">@color/kroma_bg_light</item>
+        <item name="android:navigationBarColor">@color/kroma_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/kroma_bg_light</item>
+    </style>
 </resources>

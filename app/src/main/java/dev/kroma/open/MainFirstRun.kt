@@ -47,7 +47,7 @@ internal fun MainActivity.language() {
     fun pick(code: String) { Lang.set(this, code); Logs.add("language ${code.ifEmpty { "system" }}"); route() }
     show(column(
         text("Kroma", 26f, true),
-        note("Language · 언어 · 语言 · 語言 · 言語 · Язык · Idioma"),
+        note("Language · 언어 · 语言 · 語言 · 言語 · Язык · Idioma · Sprache · Langue"),
         button("English") { pick("en") },
         button("한국어") { pick("ko") },
         button("简体中文") { pick("zh") },
@@ -55,7 +55,9 @@ internal fun MainActivity.language() {
         button("日本語") { pick("ja") },
         button("Русский") { pick("ru") },
         button("Español") { pick("es") },
-        button("Português") { pick("pt-BR") }))
+        button("Português") { pick("pt-BR") },
+        button("Deutsch") { pick("de") },
+        button("Français") { pick("fr") }))
 }
 
 internal fun MainActivity.gate() {
@@ -197,7 +199,7 @@ internal fun MainActivity.setup() {
         setOnCheckedChangeListener { b, on ->
             if (running) { b.isChecked = !on; return@setOnCheckedChangeListener }
             if (on) { models.noBase = models.noBase - p.id; relist(); return@setOnCheckedChangeListener }
-            val here = models.allFilesOf(p.id, c).filter { it.group == "dit" && File(models.root, it.path).exists() }
+            val here = models.allFilesOf(p.id, c).filter { models.isBase(it) && File(models.root, it.path).exists() }
             if (here.isEmpty()) { models.noBase = models.noBase + p.id; relist(); return@setOnCheckedChangeListener }
             AlertDialog.Builder(this@setup).setTitle(tr(R.string.delete_from_this_phone, p.name))
                 .setMessage(tr(R.string.frees_it_can_be_downloaded, gb(here.sumOf { f -> File(models.root, f.path).length() })))
@@ -252,7 +254,7 @@ internal fun MainActivity.setup() {
                 boxes[p.id] = cb
                 val onPhone = files.isNotEmpty() && models.missing(files).size < files.size      // all of it or part of it
                 val detail = breakdown(p.groups, files)
-                if (isModel && models.allFilesOf(p.id, c).any { it.group == "dit" }) detail.addView(baseToggle(p))
+                if (isModel && models.allFilesOf(p.id, c).any { models.isBase(it) }) detail.addView(baseToggle(p))
                 if (isModel && models.formats(p.id).size > 1) detail.addView(formatRow(p))
                 if (isModel && models.teFormats(p.id).size > 1) detail.addView(teFormatRow(p))
                 picks.addView(foldable(cb, state(need == 0L) + gb(files.sumOf { it.size }), detail, if (onPhone) deleteLink(p) else null))
@@ -336,6 +338,8 @@ internal fun MainActivity.setup() {
     show(column(
         text(tr(R.string.models), 24f, true),
         note(c.title + if (c.isTested) "" else tr(R.string.beta), 14f),
+        // 8s Gen 3: every model it is offered is a trial on the int8-only path; Anima is the one known to fit its VTCM
+        *(if (c.soc == "SM8635") arrayOf(note(tr(R.string.trial_anima_first))) else emptyArray()),
         note(tr(R.string.kroma_downloads_the_unquantized_fp16)),
         note(tr(R.string.tap_the_arrow_for_options)),
         card(picks, sumTv),

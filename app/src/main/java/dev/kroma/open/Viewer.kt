@@ -96,6 +96,8 @@ internal fun pictureInfo(meta: String?): String {
     val m = meta?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: return tr(R.string.no_information_for_this_picture)
     val out = ArrayList<String>()
     m.optString("model").takeIf { it.isNotEmpty() }?.let { out.add(it) }
+    // a fine-tune brought in: the model line alone reads the same as the built-in model's (its weight format is the fine-tune's)
+    m.optString("finetune").takeIf { it.isNotEmpty() }?.let { out.add(tr(R.string.info_finetune_s).format(it)) }
     val size = if (m.has("width")) "${m.optInt("width")}×${m.optInt("height")}" else null
     val steps = if (m.has("steps")) tr(R.string.info_d_steps).format(m.optInt("steps")) else null
     listOfNotNull(size, steps, m.optString("sampler").takeIf { it.isNotEmpty() }?.let { s -> s + (m.optString("scheduler").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") },

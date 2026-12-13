@@ -150,7 +150,8 @@
     <string name="adv_scheduler">"Planificador"</string>
     <string name="adv_shift">"Shift %1$s"</string>
     <string name="adv_cfg">"CFG %1$s"</string>
-    <string name="adv_cfg_help">"Por encima de 1 se usa el prompt negativo de abajo, y cada paso ejecuta el modelo dos veces: una imagen tarda más o menos el doble. Anima Turbo está hecho para 1."</string>
+    <string name="adv_cfg_help">"Por encima de 1 se usa el prompt negativo de abajo, y cada paso ejecuta el modelo dos veces: una imagen tarda más o menos el doble."</string>
+    <string name="adv_cfg_anima">"Anima Turbo está hecho para 1."</string>
     <string name="adv_reset">"Restablecer valores por defecto"</string>
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"Imágenes de referencia (edición): %d"</string>
@@ -380,6 +381,7 @@
     <string name="song_no_inputs">"Con esta canción no se guardó letra ni estilo."</string>
     <string name="song_inputs_loaded">"Letra, estilo y semilla cargados."</string>
     <string name="smp_er_sde">"Estocástico; por defecto en Anima"</string>
+    <string name="smp_stochastic">"Estocástico"</string>
     <string name="smp_euler">"Simple y estable"</string>
     <string name="smp_euler_a">"Añade ruido nuevo en cada paso"</string>
     <string name="smp_dpmpp_2m">"Usa también el paso anterior"</string>
@@ -398,4 +400,8 @@
     <string name="info_seed_d" formatted="false">"Semilla %d"</string>
     <string name="info_made_in_s" formatted="false">"Hecha en %s"</string>
     <string name="info_battery" formatted="false">"Batería %.1f → %.1f°C (%+.1f), media %.1f°C"</string>
+    <string name="translation_only_from">"La traducción solo funciona del coreano, japonés, chino y ruso al inglés. En otros idiomas, escribe el prompt en inglés."</string>
+    <string name="opt_light">"Modo claro"</string>
+    <string name="trial_anima_first">"Compatibilidad de prueba en este chip. Prueba primero Anima: si Anima falla aquí, los demás modelos tampoco funcionarán."</string>
+    <string name="info_finetune_s" formatted="false">"Modelo ajustado: %s"</string>
 </resources>

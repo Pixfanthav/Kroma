@@ -29,6 +29,31 @@ object PngMeta {
     }
 
 
+    /** The same settings in the A1111 "parameters" text that Civitai and most image tools read: the prompt (LoRAs as
+     *  <lora:name:weight>), "Negative prompt: ...", then one line of "Key: value" pairs. Null when [json] has no prompt. */
+    fun a1111(json: String, version: String): String? = runCatching {
+        val j = org.json.JSONObject(json)
+        val prompt = j.optString("prompt").takeIf { it.isNotEmpty() } ?: return null
+        val loras = j.optJSONArray("loras")?.let { a -> (0 until a.length()).joinToString("") { i -> a.getJSONObject(i).let { l ->
+            " <lora:${l.getString("name").substringBeforeLast('.')}:${"%.2f".format(java.util.Locale.US, l.optDouble("pct", 100.0) / 100)}>" } } } ?: ""
+        val kv = mutableListOf<String>()
+        kv += "Steps: ${j.optInt("steps")}"
+        j.optString("sampler").takeIf { it.isNotEmpty() }?.let { kv += "Sampler: " + (SAMPLERS[it] ?: it) }
+        j.optString("scheduler").takeIf { it.isNotEmpty() }?.let { kv += "Schedule type: " + it.replaceFirstChar { c -> c.uppercase() } }
+        if (j.has("cfg")) kv += "CFG scale: " + j.getDouble("cfg").let { if (it == Math.floor(it)) it.toInt().toString() else "%.2f".format(java.util.Locale.US, it).trimEnd('0') }
+        if (j.has("shift")) kv += "Shift: ${j.getDouble("shift")}"
+        kv += "Seed: ${j.optLong("seed")}"
+        kv += "Size: ${j.optInt("width")}x${j.optInt("height")}"
+        j.optString("model").takeIf { it.isNotEmpty() }?.let { kv += "Model: " + it.replace(",", "") }
+        j.optString("finetune").takeIf { it.isNotEmpty() }?.let { kv += "Fine-tune: " + it.replace(",", "") }
+        if (j.has("denoise")) kv += "Denoising strength: ${j.getDouble("denoise")}"
+        kv += "Version: Kroma $version"
+        prompt + loras + (j.optString("negative").takeIf { it.isNotEmpty() }?.let { "\nNegative prompt: $it" } ?: "") + "\n" + kv.joinToString(", ")
+    }.getOrNull()
+    // the app's sampler names (Advanced.SAMPLERS) as A1111 / ComfyUI write them
+    private val SAMPLERS = mapOf("euler" to "Euler", "euler_ancestral" to "Euler a", "euler_a" to "Euler a", "er_sde" to "ER SDE",
+        "dpmpp_2m" to "DPM++ 2M", "dpmpp_2m_sde" to "DPM++ 2M SDE", "res_multistep" to "Res Multistep", "uni_pc" to "UniPC", "lcm" to "LCM")
+
     /** The text stored under [key], or null (not a PNG, or saved before this existed). */
     fun read(png: ByteArray, key: String = KEY): String? {
         if (png.size < 8 || !png.copyOfRange(0, 8).contentEquals(SIG)) return null

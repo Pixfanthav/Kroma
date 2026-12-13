@@ -206,7 +206,10 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             // and what the DSP can map: its address space is 32-bit. With fp16 blocks (870MB) at 832x1216 two kept blocks, the two
             // read buffers and the scratch came to 4GB and the fourth block's call failed with 0xe "Bad address" (on an 8 Gen 2
             // with 5.9GB free); three big buffers and the scratch (3.1GB) ran. So all of it stays under 3.3GB.
-            val scrMb = (tokens.toLong() * (6144 * 4 + 1536 * 2 + 16384 * 2) * 2) shr 20
+            val scrMb = when {
+                File(dir, "zimg.txt").isFile -> (tokens.toLong() * (3840 * 5 + 10240) * 2) shr 20
+                else -> (tokens.toLong() * (6144 * 4 + 1536 * 2 + 16384 * 2) * 2) shr 20
+            }
             val dspRoom = if (blockMb <= 0) 0 else ((3300 - scrMb - 2 * blockMb) / blockMb).toInt().coerceAtLeast(0)
             val nres = if (blockMb <= 0) 0 else minOf(((availMb - 3500) / blockMb).toInt(), dspRoom).coerceIn(0, nb)
             log("  engine: $nres of $nb blocks kept in memory (${availMb}MB available)")
@@ -217,8 +220,8 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             if (set != null) {
                 loraError = null
                 val blocks = LoraImport.hasBlocks(LoraSet.dirs(set))
-                // MOSS and Klein have no baked path (bake_set knows Anima's and Krea's blocks): they always run
-                val runOnly = File(dir, "moss.txt").exists() || File(dir, "klein.txt").exists()
+                // MOSS, Klein and Z-Image have no baked path (bake_set knows Anima's and Krea's blocks): they always run
+                val runOnly = File(dir, "moss.txt").exists() || File(dir, "klein.txt").exists() || File(dir, "zimg.txt").exists()
                 if (blocks && (runs(set) || runOnly)) {
                     val h0 = dspRetry("engine") { nK2Open(a, dir.absolutePath, "", nb, tokens, nres, set.absolutePath) }
                     if (h0 == 0L) return null
@@ -260,6 +263,8 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         @JvmStatic private external fun nK2LoraSlots(h: Long): Int
         @JvmStatic private external fun nK2Step(h: Long, seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
                                                  ka: Int, kb: Int, ka2: Int, kb2: Int): Int
+        @JvmStatic private external fun nK2StepRange(h: Long, seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer?, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
+                                                      b0: Int, b1: Int, L: Int, ka: Int, kb: Int, ka2: Int, kb2: Int): Int
         @JvmStatic private external fun nK2Close(h: Long)
         /** MOSS-Image's text encoder (Qwen3.5-9B) on the DSP from the converted encoder's folder; null when it cannot open */
         fun openQte(dir: File): Qte? { val a = arch(Chip.detect()) ?: return null
@@ -336,9 +341,10 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             if (!loaded) return "engine library not loaded"
             val o = IntArray(16); val e = nHwInfo(c.arch, o)
             if (e != 0) return "the DSP did not answer: ${why(e)}"
-            return "v${o[8]} · VTCM ${o[0] shr 20}MB total, ${o[1] shr 20}MB free, the engine asks ${o[2] shr 20}MB · HVX threads ${o[3]} · " +
-                "HMX lock4 ${o[4]}, clock vote ${o[5]} · engine start ${why(o[6])} · fp16 HMX tile " + (if (o[7] < 0) "not run" else "error %.4f%%".format(o[7] / 1e4)) +
-                " · int8 HMX tile " + (if (o[9] < 0) "not run" else "error %.4f%%".format(o[9] / 1e4))   // o[9]: the W8A8 one-tile self-test
+            return "v${o[8]} · VTCM ${o[0] shr 20}MB total, ${o[1] shr 20}MB free, the engine asks ${o[2] shr 20}MB · HVX threads ${o[3]} (hw ${o[10]}/${o[11]}) · " +
+                "HMX lock4 ${o[4]}, clock vote ${o[5]}" + (if (o[13] > 0) " (${o[13]} MHz)" else "") + " · engine start ${why(o[6])} · fp16 HMX tile " + (if (o[7] < 0) "not run" else "error %.4f%%".format(o[7] / 1e4)) +
+                " · int8 HMX tile " + (if (o[9] < 0) "not run" else "error %.4f%%".format(o[9] / 1e4)) +
+                (if (o[12] >= 0) " · qf16 err %.4f%%".format(o[12] / 1e4) else "")
         }
         /** an engine error code in words where it has a known meaning (0x4000 | MB: the chip's VTCM is too small), else in hex */
         fun why(err: Int): String = when {
@@ -347,6 +353,12 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             else -> "0x" + Integer.toHexString(err)
         }
         @JvmStatic private external fun nHwInfo(arch: String, out: IntArray): Int
+        fun nofp16Info(): String? {
+            if (!loaded) return null
+            val o = IntArray(3); runCatching { nNofp16Info(o) }.onFailure { return null }
+            return if (o[0] > 0 || o[1] > 0) "nofp16 active (hw=${o[0]} force=${o[1]} fp16_hmx_calls=${o[2]})" else null
+        }
+        @JvmStatic private external fun nNofp16Info(out: IntArray)
         @JvmStatic private external fun nKteOpen(arch: String, dir: String): Long
         @JvmStatic private external fun nKteEncode(h: Long, emb: String, ids: IntArray, out: FloatArray): Int
         @JvmStatic private external fun nKteClose(h: Long)
@@ -400,6 +412,12 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             val e = nK2Step(h, seq, tvec, cos, sin, ka, kb, ka2, kb2)
             if (e == -99) throw InterruptedException("stopped after a block")
             if (e != 0) error("engine step failed: ${Engine.why(e)}")
+        }
+        fun stepRange(seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer?, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
+                      b0: Int, b1: Int, L: Int, ka: Int, kb: Int, ka2: Int = 0, kb2: Int = 0) {
+            val e = nK2StepRange(h, seq, tvec, cos, sin, b0, b1, L, ka, kb, ka2, kb2)
+            if (e == -99) throw InterruptedException("stopped after a block")
+            if (e != 0) error("engine stepRange failed: ${Engine.why(e)}")
         }
         override fun close() { if (h != 0L) { nK2Close(h); h = 0L } }
         fun progress() = if (h != 0L) nK2Progress(h) else 0

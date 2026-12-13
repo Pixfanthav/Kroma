@@ -25,7 +25,7 @@ object Yue {
     /** [seconds]: the length aimed at (yue-synth's --duration, a target it ends near); [floor]: no end before this many seconds
      *  (a length the user chose; 0 leaves it to the model) */
     fun make(libDir: String, root: File, prompt: String, seconds: Int, seed: Long, out: File, log: (String) -> Unit,
-             onStage: (String, Int, Int) -> Unit, stop: () -> Boolean, floor: Int = 0): Boolean {
+             onStage: (String, Int, Int) -> Unit, stop: () -> Boolean, floor: Int = 0, systemFirst: Boolean = false): Boolean {
         val d = dir(root); val (style, lyrics) = split(prompt)
         val req = File(d, "request.json")
         req.writeText(org.json.JSONObject().put("style", style).put("lyrics", lyrics).put("cot", "full").toString())
@@ -34,8 +34,10 @@ object Yue {
             "--vae", File(d, "YuE2-Vae-F32.gguf").absolutePath, "--request", req.absolutePath, "--out", out.absolutePath,
             "--seed", "$seed", "--lm-seed", "$seed") + (if (seconds > 0) listOf("--duration", "$seconds") else emptyList())
         val pb = ProcessBuilder(cmd).directory(d).redirectErrorStream(true)
-        // /vendor/lib64 for libcdsprpc.so: a process the app starts does not get the vendor libraries the app's own one does
-        val env = pb.environment(); env["LD_LIBRARY_PATH"] = "$libDir:/vendor/lib64"
+        // /vendor/lib64 for libcdsprpc.so: a process the app starts does not get the vendor libraries the app's own one does.
+        // [systemFirst]: /system/lib64 ahead of it, tried only after the usual order would not link: a phone whose /vendor/lib64 has
+        // its own libbinder.so gave that one to the system's libbinder_ndk.so ("cannot locate symbol ...setTransactionCodeMap...")
+        val env = pb.environment(); env["LD_LIBRARY_PATH"] = if (systemFirst) "$libDir:/system/lib64:/vendor/lib64" else "$libDir:/vendor/lib64"
         if (floor > 0) env["KROMA_YUE_MIN"] = "$floor"
         // flash attention on the CPU too (the program turns it on for a GPU only): the tokens' cost grows 27 ms per 1000 keys, not 68 (8 Gen 2)
         env["YUE_CPU_FA"] = "1"
@@ -74,6 +76,10 @@ object Yue {
             }
             val rc = p.waitFor()
             if (stop()) return false
+            if (rc != 0 && !systemFirst && tail.any { "CANNOT LINK EXECUTABLE" in it }) {
+                log("  yue: did not link with the vendor libraries first, trying the system's first")
+                p.destroy(); return make(libDir, root, prompt, seconds, seed, out, log, onStage, stop, floor, systemFirst = true)
+            }
             if (rc != 0 || !out.isFile) error("yue-synth exit $rc: " + tail.takeLast(6).joinToString(" | "))
             return true
         } finally { watcher.interrupt(); p.destroy() }

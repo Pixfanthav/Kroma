@@ -8,7 +8,8 @@ For developers. To just use the app, install the APK instead.
      `libkengine_skel_v79.so`, `libkengine_skel_v81.so`, `libkblock.so` and `libkconv.so`, built from [Kengine](https://github.com/Pixfanthav/Kengine), which is the `engine` submodule (`git clone --recursive`).
    - prompt translation: `libllamacomp.so`, llama.cpp's `llama-completion` built with the NDK (MIT License).
    - YuE2 songs: `libyuesynth.so` (yue2.cpp's `yue-synth` with Kengine's `yue2/` patch), `libggml.so`, `libggml-base.so` and `libggml-cpu.so`.
-   The libraries can be taken out of the APK (`lib/arm64-v8a/`).
+   The libraries can be taken out of the APK (`lib/arm64-v8a/`). The engine in a released APK can be newer than the
+   public Kengine repository: the 8s Gen 4 and 8s Gen 3 support in 0.11.1 needs the APK's libraries.
 3. `./gradlew assembleGithubDebug`. `assembleStoreDebug` builds the app-store edition instead: it has no setting for
    pictures the content filter flagged and no "close other apps".
 

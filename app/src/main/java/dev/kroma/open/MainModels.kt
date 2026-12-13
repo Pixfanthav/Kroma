@@ -48,7 +48,7 @@ internal fun MainActivity.familyOf(p: Models.Pack) = (ModelKind.of(p.id) ?: Mode
 /** the version shown after the family; empty: the family alone (YuE2 has one). The packs whose names are only the family name it here
  *  (they showed "FLUX.2 Klein 4B · FLUX.2 Klein 4B") */
 internal fun MainActivity.versionOf(p: Models.Pack) = when {
-    p.id.startsWith("klein") -> "Turbo"; p.id.startsWith("sdxl") -> "Base"; p.id.startsWith("yue") -> ""; p.id.startsWith("moss") -> "Turbo"
+    p.id.startsWith("klein") -> "Turbo"; p.id.startsWith("sdxl") -> "Base"; p.id.startsWith("yue") -> ""; p.id.startsWith("moss") -> "Turbo"; p.id.startsWith("zimage") -> "Turbo"
     else -> p.name.removePrefix(familyOf(p)).trim().ifEmpty { p.name } }
 
 /** a pack on the phone that can draw: its built-in model is here, or a fine-tune brought in for it is */

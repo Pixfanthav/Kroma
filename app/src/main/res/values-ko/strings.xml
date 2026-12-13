@@ -150,7 +150,8 @@
     <string name="adv_scheduler">"스케줄러"</string>
     <string name="adv_shift">"Shift %1$s"</string>
     <string name="adv_cfg">"CFG %1$s"</string>
-    <string name="adv_cfg_help">"1보다 크면 아래 네거티브 프롬프트가 적용되고, 스텝마다 모델을 두 번 돌리므로 한 장에 걸리는 시간이 두 배쯤 됩니다. Anima Turbo는 1을 기준으로 만들어졌습니다."</string>
+    <string name="adv_cfg_help">"1보다 크면 아래 네거티브 프롬프트가 적용되고, 스텝마다 모델을 두 번 돌리므로 한 장에 걸리는 시간이 두 배쯤 됩니다."</string>
+    <string name="adv_cfg_anima">"Anima Turbo는 1을 기준으로 만들어졌습니다."</string>
     <string name="adv_reset">"기본값으로 되돌리기"</string>
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"참조 이미지(편집): %d장"</string>
@@ -380,6 +381,7 @@
     <string name="song_no_inputs">"이 곡에는 저장된 가사·스타일이 없습니다."</string>
     <string name="song_inputs_loaded">"가사·스타일·seed를 채웠습니다."</string>
     <string name="smp_er_sde">"확률적, Anima 기본"</string>
+    <string name="smp_stochastic">"확률적"</string>
     <string name="smp_euler">"단순하고 안정적"</string>
     <string name="smp_euler_a">"스텝마다 새 노이즈 추가"</string>
     <string name="smp_dpmpp_2m">"이전 스텝 값도 사용"</string>
@@ -398,4 +400,8 @@
     <string name="info_seed_d" formatted="false">"시드 %d"</string>
     <string name="info_made_in_s" formatted="false">"생성 시간 %s"</string>
     <string name="info_battery" formatted="false">"배터리 %.1f → %.1f°C (%+.1f), 평균 %.1f°C"</string>
+    <string name="translation_only_from">"번역은 한국어·일본어·중국어·러시아어 → 영어만 지원합니다. 다른 언어는 프롬프트를 영어로 써 주세요."</string>
+    <string name="opt_light">"라이트 모드"</string>
+    <string name="trial_anima_first">"이 칩은 시험 지원입니다. Anima부터 써 보세요. Anima가 안 되면 다른 모델도 되지 않습니다."</string>
+    <string name="info_finetune_s" formatted="false">"파인튠: %s"</string>
 </resources>

@@ -10,8 +10,32 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * Dark (the default) or light: the screen colours MainActivity's BG, CARD, FIELD, INK, MUTED and ACCENT read, and the platform
+ * theme the dialogs take. Kept in the "kroma" preferences; switching recreates the activity.
+ */
+object Look {
+    @Volatile var light = false
+    fun load(ctx: Context) { light = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getBoolean("light", false) }
+    fun set(ctx: Context, on: Boolean) { light = on; ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).edit().putBoolean("light", on).apply() }
+    private fun rgb(r: Int, g: Int, b: Int) = android.graphics.Color.rgb(r, g, b)
+    val bg get() = if (light) rgb(0xF4, 0xF5, 0xF7) else rgb(0x16, 0x17, 0x1B)
+    val card get() = if (light) rgb(0xFF, 0xFF, 0xFF) else rgb(0x1F, 0x21, 0x27)
+    val field get() = if (light) rgb(0xE6, 0xE7, 0xEC) else rgb(0x2A, 0x2C, 0x33)
+    val ink get() = if (light) rgb(0x1C, 0x1D, 0x22) else rgb(0xEC, 0xEC, 0xF0)
+    val muted get() = if (light) rgb(0x66, 0x69, 0x73) else rgb(0x9A, 0x9C, 0xA6)
+    /** the icon's orange; a little deeper on white, where the bright one is hard to read as text */
+    val accent get() = if (light) rgb(0xE2, 0x58, 0x38) else rgb(0xFA, 0x6F, 0x50)
+    /** the dark text on an orange button, the same in both */
+    val onAccent = rgb(0x1B, 0x12, 0x0F)
+    /** a touched control's ripple: white over the dark, black over the light */
+    val touch get() = if (light) android.graphics.Color.argb(0x26, 0, 0, 0) else android.graphics.Color.argb(0x4D, 0xFF, 0xFF, 0xFF)
+    val switchOff get() = if (light) rgb(0xFF, 0xFF, 0xFF) else rgb(0xC8, 0xC9, 0xD0)
+    val trackOff get() = if (light) rgb(0xB9, 0xBC, 0xC6) else rgb(0x55, 0x58, 0x62)
+}
+
+/**
  * The app's language: "" follows the phone (Korean, Chinese, Japanese or Russian on a phone set to one of them, English
- * everywhere else); "en", "ko", "zh", "ja", "ru" are the user's own choice. Kept in the "kroma" preferences and loaded
+ * everywhere else); "en", "ko", "zh", "zh-TW", "ja", "ru", "es", "pt-BR", "de", "fr" are the user's own choice. Kept in the "kroma" preferences and loaded
  * when the process starts.
  */
 object Lang {
@@ -48,7 +72,7 @@ fun tr(id: Int, vararg args: Any?): String = if (args.isEmpty()) Lang.res().getS
 
 /** A text that arrives with its own translations (the model list's pack names): the one for the app's language. */
 fun tr(en: String, ko: String, zh: String? = null, ja: String? = null, ru: String? = null,
-       tw: String? = null, es: String? = null, pt: String? = null) = when (Lang.now()) {
+       tw: String? = null, es: String? = null, pt: String? = null, de: String? = null, fr: String? = null) = when (Lang.now()) {
     "ko" -> ko
     "zh" -> zh ?: en
     "zh-TW" -> tw ?: zh ?: en
@@ -56,6 +80,8 @@ fun tr(en: String, ko: String, zh: String? = null, ja: String? = null, ru: Strin
     "ru" -> ru ?: en
     "es" -> es ?: en
     "pt-BR" -> pt ?: en
+    "de" -> de ?: en
+    "fr" -> fr ?: en
     else -> en
 }
 
@@ -69,21 +95,24 @@ fun tr(en: String, ko: String, zh: String? = null, ja: String? = null, ru: Strin
 enum class Chip(val tag: String, val arch: String, val socs: Map<String, String>, val tested: Set<String>) {
     // 8 Gen 1 (v69) is left out of this release: its engine runs but the numbers came out wrong on one phone, not fixed;
     // libkengine_skel_v69.so is not in the APK and the chip is not detected (the "not supported" screen)
-    // 8s Gen 3 (SM8635), 7+ Gen 3 (SM7675) and 8s Gen 4 (SM8735) are v73 by number but carry a smaller NPU (less VTCM, and no fp16
-    // in the 8s Gen 4's HMX): listed as [SMALL73] below, Anima only, until phones' diagnoses (Logs.report: VTCM, HMX self-tests) say more
-    GEN2("8gen2", "v73", linkedMapOf("SM8550" to "Snapdragon 8 Gen 2"), setOf("SM8550")),
+    // 8s Gen 3 (SM8635) and 7+ Gen 3 (SM7675) are v73 by number with less VTCM: listed as [SMALL73] below (Anima only).
+    // 8s Gen 3 has no working fp16 HMX either (its log: fp16 tile error 100%): INT8 only, like 8s Gen 4 ([noFp16]), and offered the
+    // same models as a trial; with its 4 MB of VTCM, a part laid out for 8 MB says so and stops.
+    // 8s Gen 4 (SM8735) has 8 MB VTCM and no fp16 HMX: engine auto-switches to pure int8 HMX (NOFP16), all v73 models offered (unconfirmed/beta).
+    GEN2("8gen2", "v73", linkedMapOf("SM8550" to "Snapdragon 8 Gen 2", "SM8735" to "Snapdragon 8s Gen 4"), setOf("SM8550")),
     GEN3("8gen3", "v75", linkedMapOf("SM8650" to "Snapdragon 8 Gen 3"), setOf("SM8650")),
     ELITE("8elite", "v79", linkedMapOf("SM8750" to "Snapdragon 8 Elite"), setOf("SM8750")),
     // 8 Gen 5 (SM8845): the same v81 NPU (HMX 1, HVX 8, fp16) with half the scalar units; its VTCM is not in Qualcomm's brief.
     // Elite Gen 5's downloads and engine, untried (shown as beta): a VTCM under 8 MB shows in the diagnosis and the log
     ELITE5("8elite_gen5", "v81", linkedMapOf("SM8850" to "Snapdragon 8 Elite Gen 5", "SM8845" to "Snapdragon 8 Gen 5"), setOf("SM8850")),
-    // the cut-down v73s (8s Gen 3, 8s Gen 4, 7+ Gen 3): 8 Gen 2's downloads and engine, Anima only and untried: the engine asks
+    // the cut-down v73s (8s Gen 3, 7+ Gen 3): 8 Gen 2's downloads and engine, Anima only and untried: the engine asks
     // for 4 MB of VTCM where the chip has less than 8 and sizes the blocks' tiles to it; whatever is laid out for 8 MB says so and stops.
-    // No fp16 in the HMX, if that is so on a phone, fails the self-test and the log says it
-    SMALL73("8gen2", "v73", linkedMapOf("SM8635" to "Snapdragon 8s Gen 3", "SM8735" to "Snapdragon 8s Gen 4", "SM7675" to "Snapdragon 7+ Gen 3"), emptySet());
+    SMALL73("8gen2", "v73", linkedMapOf("SM8635" to "Snapdragon 8s Gen 3", "SM7675" to "Snapdragon 7+ Gen 3"), emptySet());
 
-    /** a chip on which only Anima is offered, as a trial ([SMALL73]) */
-    val animaOnly get() = this == SMALL73
+    /** a chip on which only Anima is offered, as a trial ([SMALL73]): 7+ Gen 3. 8s Gen 3 is offered what 8s Gen 4 is ([noFp16]) */
+    val animaOnly get() = this == SMALL73 && soc != "SM8635"
+    /** no working fp16 HMX (8s Gen 4, 8s Gen 3: the engine runs INT8 only), so INT8 weights are the default */
+    val noFp16 get() = soc == "SM8735" || soc == "SM8635"
 
     /** the NPU's name, the same for every SoC of the generation */
     val npu get() = "Hexagon $arch"

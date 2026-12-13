@@ -275,7 +275,7 @@ internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
 
 /**
  * A fine-tune picked from the phone's files: converted into the engine's files by kconv, reading the document where it is
- * (through /proc/<pid>/fd, no copy), then chosen for its model. The Generate button stops it.
+ * (its fd handed to kconv as its stdin, no copy), then chosen for its model. The Generate button stops it.
  */
 internal fun MainActivity.importModel(uri: android.net.Uri) {
     if (running) return
@@ -297,14 +297,16 @@ private fun MainActivity.importModelAs(uri: android.net.Uri, shown: String, size
     if (free < Custom.outBytes(size, fmt) + (1L shl 30)) { status(tr(R.string.not_enough_space_d_gb_needed).format(Custom.gbUp(Custom.outBytes(size, fmt) + (1L shl 30)), free shr 30)); return }
     val pfd = runCatching { contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
     if (pfd == null) { status(tr(R.string.could_not_open_the_file)); return }
-    modelJob(Custom.freeName(models.root, shown), { runCatching { pfd.close() } }) { "/proc/${android.os.Process.myPid()}/fd/${pfd.fd}" }
+    // the picked document's fd itself goes to kconv as its stdin ("-"): a /proc/.../fd/<n> path cannot be opened again, by
+    // kconv or by the app (ENOENT on some phones, EACCES on others, also through /proc/self)
+    modelJob(Custom.freeName(models.root, shown), { runCatching { pfd.close() } }, input = pfd) { "-" }
 }
 
 /**
  * Getting a fine-tune ready, on a thread with the Generate button as Stop: [source] gives a path the converter can read (a
  * download goes there first), then kconv converts it into custom/[name] and it is chosen for its model. [after] runs at the end.
  */
-internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, defaults: Advanced.Defaults? = null, source: () -> String) {
+internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, defaults: Advanced.Defaults? = null, input: android.os.ParcelFileDescriptor? = null, source: () -> String) {
     running = true; stopRequested = false; goBtn.text = tr(R.string.stop_2); bar.isIndeterminate = true; bar.visibility = View.VISIBLE
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     val t0 = System.currentTimeMillis()
@@ -312,7 +314,7 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
         val msg = try {
             val src = source(); if (stopRequested) throw InterruptedException()
             status(tr(R.string.converting_s).format(name))
-            val kind = Custom.convert(applicationInfo.nativeLibraryDir, models.root, src, name, { stopRequested }) { d, n ->
+            val kind = Custom.convert(applicationInfo.nativeLibraryDir, models.root, src, name, { stopRequested }, input) { d, n ->
                 runOnUiThread { bar.visibility = View.GONE; grid.visibility = View.VISIBLE; grid.set(d, n) }
                 status(tr(R.string.converting_s_block_d_of_d).format(name, d, n)) }
             defaults?.let { Custom.writeDefaults(File(Custom.root(models.root), name), it) }
@@ -328,17 +330,20 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
     }
 }
 
-/** a model found online: downloaded into custom/.download (needs its size twice over for a moment), converted, the download deleted */
+/** a model found online: downloaded into custom/.download (resumable via .part), converted, the download deleted */
 internal fun MainActivity.downloadModel(h: LoraBrowse.Hit) {
     if (running) return
-    val free = android.os.StatFs(models.root.absolutePath).availableBytes shr 20
-    val out = Custom.outBytes(h.sizeMb.toLong() shl 20, h.fmt) shr 20
-    if (free < h.sizeMb + out + 1024) { status(tr(R.string.not_enough_space_d_gb_needed).format((h.sizeMb + out) / 1024 + 1, free / 1024)); return }
+    LoraBrowse.hfMirror = models.hfMirror
     // the site's file name as a plain name in the download folder (never a path out of it)
     val tmp = File(Custom.root(models.root), ".download/" + LoraBrowse.safeName(h.file)).apply { parentFile?.mkdirs() }
-    Logs.run("model download"); Logs.add("model download from ${if (h.repo != null) "huggingface" else "civitai"}, ${h.sizeMb}MB")
+    val haveMb = File(tmp.parentFile, tmp.name + ".part").let { if (it.isFile) it.length() shr 20 else 0L }
+    val free = android.os.StatFs(models.root.absolutePath).availableBytes shr 20
+    val out = Custom.outBytes(h.sizeMb.toLong() shl 20, h.fmt) shr 20
+    val remMb = (h.sizeMb - haveMb).coerceAtLeast(0L)
+    if (free < remMb + out + 1024) { status(tr(R.string.not_enough_space_d_gb_needed).format((remMb + out) / 1024 + 1, free / 1024)); return }
+    Logs.run("model download"); Logs.add("model download from ${if (h.repo != null) "huggingface" else "civitai"}, ${h.sizeMb}MB${if (haveMb > 0) " (resuming from ${haveMb}MB)" else ""}")
     modelJob(Custom.freeName(models.root, h.file), { tmp.delete() }, h.defaults) {
-        LoraBrowse.download(h, tmp, { stopRequested }, LoraBrowse.MODEL_MAX_MB) { got, total ->
+        LoraBrowse.download(h, tmp, { stopRequested }, LoraBrowse.MODEL_MAX_MB, resume = true) { got, total ->
             val all = maxOf(total, h.sizeMb.toLong() shl 20)
             runOnUiThread { bar.isIndeterminate = false; bar.max = (all shr 20).toInt(); bar.progress = (got shr 20).toInt() }
             status(tr(R.string.downloading_s_d_d_mb)
@@ -426,7 +431,7 @@ internal fun MainActivity.chooseSrc(title: String, srcs: List<ModelSrc.Src>, the
         val sub = "${ModelSrc.label(s.fmt)}  ·  ${size(s.mb)}" + if (s === best) "  ·  " + tr(R.string.recommended) else ""
         android.text.SpannableString(s.path.substringAfterLast('/') + "\n" + sub).apply {
             val a = length - sub.length; setSpan(android.text.style.RelativeSizeSpan(0.82f), a, length, 0)
-            setSpan(android.text.style.ForegroundColorSpan(0xFF9AA0A6.toInt()), a, length, 0) }
+            setSpan(android.text.style.ForegroundColorSpan(MUTED), a, length, 0) }
     }.toTypedArray<CharSequence>()
     if (best == null) { val srcs = all; status(tr(R.string.none_of_its_files_is_in)
         .format(srcs.joinToString { ModelSrc.label(it.fmt) })); return }
@@ -439,7 +444,10 @@ internal fun MainActivity.chooseSrc(title: String, srcs: List<ModelSrc.Src>, the
 /** The format a model brought in is converted to (fp16 / INT8 / Q4), asked once the file's own format [src] is known ([ModelSrc]):
  * nothing finer than the source is offered. */
 internal fun MainActivity.pickFormat(src: String, then: () -> Unit) {
-    val all = listOf("f16", "i8", "q8", "q4"); val fmts = ModelSrc.outs(src)
+    val all = listOf("f16", "i8", "q8", "q4")
+    val fmts0 = ModelSrc.outs(src)
+    if (Chip.detect()?.noFp16 == true && "i8" in fmts0) { Advanced.convertFormat = "i8"; then(); return }
+    val fmts = fmts0
     val labels0 = arrayOf(tr(R.string.fp16_as_made),
         tr(R.string.int8_half_the_size_faster),
         tr(R.string.q8_half_the_size),
@@ -455,10 +463,11 @@ internal fun MainActivity.pickFormat(src: String, then: () -> Unit) {
 internal fun MainActivity.importLora(name: String, page: String? = null, words: List<String> = emptyList(), fetch: (File) -> Unit) {
     val tmp = File(cacheDir, "lora_in.safetensors")
     var made: File? = null   // the LoRA's folder once conversion starts: a failure removes it, or it showed up as a LoRA
+    var targetModel: String? = null
     try {
         fetch(tmp); status(tr(R.string.converting_the_lora))
         // the file says which model it is for; the model on screen only decides when the file does not
-        val model = LoraImport.detect(tmp) ?: loraModel
+        val model = LoraImport.detect(tmp) ?: loraModel; targetModel = model
         val out = File(loraRoot(model), name); out.deleteRecursively(); made = out
         val r = when (model) {
             "sdxl" -> LoraImport.convertSdxl(tmp, out)
@@ -478,7 +487,8 @@ internal fun MainActivity.importLora(name: String, page: String? = null, words: 
         status(ModelKind.family(model) + " · " + tr(R.string.lora_added, name, used) + (if (left > 0) tr(R.string.lora_left_out, left) else ""))
     } catch (e: Throwable) {
         made?.deleteRecursively()
-        Logs.add("lora convert failed: ${e.message}")
+        val diag = if (tmp.isFile) " · ${LoraImport.diagnose(tmp, targetModel)}" else ""
+        Logs.add("lora convert failed: ${e.message}$diag")
         status(tr(R.string.failed) + when (e.message) {
             LoraImport.UNSUPPORTED -> tr(R.string.lora_plain_only)
             LoraBrowse.LOGIN -> tr(R.string.lora_needs_login)
@@ -499,6 +509,7 @@ private fun MainActivity.browseKinds() = listOf("anima", "krea", "moss", "klein"
  * and convert. Entries the site marks as adult are not requested.
  */
 internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
+    LoraBrowse.hfMirror = models.hfMirror
     // the 18+ question is Civitai's alone: before it is answered the browser opens on Hugging Face, and it is asked when Civitai is
     // picked (it closed the whole browser, Hugging Face included)
     lateinit var srcRow: LinearLayout
@@ -576,11 +587,32 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
                 if (mine != asked) return@runOnUiThread                       // a newer search has been started since
                 r.onFailure { info.text = tr(R.string.failed) + (it.message ?: it.javaClass.simpleName) }
                 r.onSuccess { (hits, next) ->
+                    // each row: the version's small sample picture (Civitai, PG only; an empty square until it comes or when there is
+                    // none) beside the name and the numbers
+                    val thumbPx = px(56)
+                    val pics = ArrayList<android.widget.ImageView>()
                     val rows = hits.map { h ->
-                        TextView(this).apply {
+                        val tv = TextView(this).apply {
                             text = h.name + "\n" + if (h.repo != null) "${h.creator}  ·  ${h.downloads}" else tr(R.string.lora_hit_line, h.downloads, h.sizeMb, h.creator); textSize = 14f
-                            setPadding(px(14), px(11), px(14), px(11)); setTextColor(INK); background = round(FIELD, 12); setOnClickListener { pick(h) }
+                            setPadding(px(12), 0, 0, 0); setTextColor(INK)
+                        }
+                        val iv = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; background = round(BG, 8); clipToOutline = true }
+                        pics.add(iv)
+                        LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                            setPadding(px(10), px(9), px(14), px(9)); background = round(FIELD, 12); setOnClickListener { pick(h) }
+                            if (h.repo == null) addView(iv, LinearLayout.LayoutParams(thumbPx, thumbPx))
+                            addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         }.also { list.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(6) }) }
+                        tv
+                    }
+                    thread {
+                        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+                        hits.zip(pics).forEach { (h, iv) -> val u = h.thumb ?: return@forEach; pool.execute {
+                            if (mine != asked) return@execute
+                            LoraBrowse.thumbBitmap(u, thumbPx)?.let { b -> runOnUiThread { if (mine == asked) iv.setImageBitmap(b) } }
+                        } }
+                        pool.shutdown()
                     }
                     // which ones the author put behind a login: the listing does not say, so each download address is asked
                     // (no file is fetched). With the user's API key set, those download too and are not marked.

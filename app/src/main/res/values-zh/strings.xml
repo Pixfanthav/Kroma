@@ -150,7 +150,8 @@
     <string name="adv_scheduler">"调度器"</string>
     <string name="adv_shift">"Shift %1$s"</string>
     <string name="adv_cfg">"CFG %1$s"</string>
-    <string name="adv_cfg_help">"大于 1 时会使用下面的负面提示词，每一步运行模型两次，生成时间约为两倍。Anima Turbo 按 1 调校。"</string>
+    <string name="adv_cfg_help">"大于 1 时会使用下面的负面提示词，每一步运行模型两次，生成时间约为两倍。"</string>
+    <string name="adv_cfg_anima">"Anima Turbo 按 1 调校。"</string>
     <string name="adv_reset">"恢复默认"</string>
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"参考图像（编辑）：%d 张"</string>
@@ -380,6 +381,7 @@
     <string name="song_no_inputs">"这首歌没有保存歌词和风格。"</string>
     <string name="song_inputs_loaded">"已填入歌词、风格和种子。"</string>
     <string name="smp_er_sde">"随机型，Anima 默认"</string>
+    <string name="smp_stochastic">"随机型"</string>
     <string name="smp_euler">"简单稳定"</string>
     <string name="smp_euler_a">"每步加入新噪声"</string>
     <string name="smp_dpmpp_2m">"同时利用上一步"</string>
@@ -398,4 +400,8 @@
     <string name="info_seed_d" formatted="false">"种子 %d"</string>
     <string name="info_made_in_s" formatted="false">"生成用时 %s"</string>
     <string name="info_battery" formatted="false">"电池 %.1f → %.1f°C (%+.1f)，平均 %.1f°C"</string>
+    <string name="translation_only_from">"翻译仅支持韩语、日语、中文和俄语译为英语。其他语言请用英语书写提示词。"</string>
+    <string name="opt_light">"浅色模式"</string>
+    <string name="trial_anima_first">"此芯片为试验性支持。请先试用 Anima：如果 Anima 无法运行，其他模型也无法运行。"</string>
+    <string name="info_finetune_s" formatted="false">"微调模型：%s"</string>
 </resources>

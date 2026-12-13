@@ -150,7 +150,8 @@
     <string name="adv_scheduler">"Scheduler"</string>
     <string name="adv_shift">"Shift %1$s"</string>
     <string name="adv_cfg">"CFG %1$s"</string>
-    <string name="adv_cfg_help">"Above 1 the negative prompt below is used, and every step runs the model twice: a picture takes about twice as long. Anima Turbo is made for 1."</string>
+    <string name="adv_cfg_help">"Above 1 the negative prompt below is used, and every step runs the model twice: a picture takes about twice as long."</string>
+    <string name="adv_cfg_anima">"Anima Turbo is made for 1."</string>
     <string name="adv_reset">"Reset to defaults"</string>
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"Reference pictures (edit): %d"</string>
@@ -380,6 +381,7 @@
     <string name="song_no_inputs">"No lyrics or style were saved with this song."</string>
     <string name="song_inputs_loaded">"Lyrics, style and seed filled in."</string>
     <string name="smp_er_sde">"Stochastic; the default for Anima"</string>
+    <string name="smp_stochastic">"Stochastic"</string>
     <string name="smp_euler">"Simple and steady"</string>
     <string name="smp_euler_a">"Adds fresh noise each step"</string>
     <string name="smp_dpmpp_2m">"Uses the previous step too"</string>
@@ -398,4 +400,8 @@
     <string name="info_seed_d" formatted="false">"Seed %d"</string>
     <string name="info_made_in_s" formatted="false">"Made in %s"</string>
     <string name="info_battery" formatted="false">"Battery %.1f → %.1f°C (%+.1f), average %.1f°C"</string>
+    <string name="translation_only_from">"Translation works from Korean, Japanese, Chinese and Russian into English. In other languages, write the prompt in English."</string>
+    <string name="opt_light">"Light mode"</string>
+    <string name="trial_anima_first">"Trial support on this chip. Try Anima first: if Anima fails here, the other models will not work either."</string>
+    <string name="info_finetune_s" formatted="false">"Fine-tune: %s"</string>
 </resources>

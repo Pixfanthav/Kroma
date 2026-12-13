@@ -14,6 +14,7 @@ enum class ModelKind(val id: String, val family: String, val full: String) {
     MOSS("moss", "MOSS-Image", "MOSS-Image SFT + HaDeS Turbo"),
     KLEIN("klein", "FLUX.2 Klein 4B", "FLUX.2 Klein 4B"),
     KLEIN9("klein9", "FLUX.2 Klein 9B", "FLUX.2 Klein 9B"),
+    ZIMAGE("zimage", "Z-Image", "Z-Image Turbo"),
     SDXL("sdxl", "SDXL", "SDXL 1.0"),
     YUE("yue", "YuE2", "YuE2");
 

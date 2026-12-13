@@ -58,7 +58,7 @@ built-in weights, only the text encoder and VAE, for using fine-tunes alone.
 Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite and 8 Elite Gen 5.
 
 Snapdragon 8 Gen 5 runs on the 8 Elite Gen 5 engine as a trial, not yet checked on a phone.
-Snapdragon 8s Gen 3, 8s Gen 4 and 7+ Gen 3 run Anima only, as a trial, not yet checked on a phone.
+Snapdragon 8s Gen 4 and 8s Gen 3 run every model except SDXL, the upscaler and YuE2 as a trial on an INT8-only path: the engine checks at start whether the chip's fp16 matrix unit gives correct results and, if not, uses only its 8-bit one. 8s Gen 3 has half the VTCM of 8s Gen 4, so a part laid out for 8 MB stops with a message there. Snapdragon 7+ Gen 3 runs Anima only, as a trial. On 8s Gen 4, Anima and MOSS-Image have been checked on a phone; FLUX.2 Klein and Krea 2 there, and the other chips, have not yet.
 
 ## Content filter
 

@@ -150,7 +150,8 @@
     <string name="adv_scheduler">"Планировщик"</string>
     <string name="adv_shift">"Shift %1$s"</string>
     <string name="adv_cfg">"CFG %1$s"</string>
-    <string name="adv_cfg_help">"Больше 1: используется негативный промпт ниже, и на каждом шаге модель запускается дважды, поэтому картинка делается примерно вдвое дольше. Anima Turbo рассчитана на 1."</string>
+    <string name="adv_cfg_help">"Больше 1: используется негативный промпт ниже, и на каждом шаге модель запускается дважды, поэтому картинка делается примерно вдвое дольше."</string>
+    <string name="adv_cfg_anima">"Anima Turbo рассчитана на 1."</string>
     <string name="adv_reset">"Сбросить"</string>
     <string name="krea_turbo">"Krea Turbo"</string>
     <string name="reference_pictures_edit_d" formatted="false">"Образцы (правка): %d"</string>
@@ -380,6 +381,7 @@
     <string name="song_no_inputs">"Для этой песни текст и стиль не сохранены."</string>
     <string name="song_inputs_loaded">"Текст, стиль и seed подставлены."</string>
     <string name="smp_er_sde">"Стохастический; по умолчанию для Anima"</string>
+    <string name="smp_stochastic">"Стохастический"</string>
     <string name="smp_euler">"Простой и стабильный"</string>
     <string name="smp_euler_a">"Добавляет новый шум на каждом шаге"</string>
     <string name="smp_dpmpp_2m">"Использует и предыдущий шаг"</string>
@@ -398,4 +400,8 @@
     <string name="info_seed_d" formatted="false">"Сид %d"</string>
     <string name="info_made_in_s" formatted="false">"Создано за %s"</string>
     <string name="info_battery" formatted="false">"Батарея %.1f → %.1f°C (%+.1f), в среднем %.1f°C"</string>
+    <string name="translation_only_from">"Перевод работает только с корейского, японского, китайского и русского на английский. На других языках пишите запрос по-английски."</string>
+    <string name="opt_light">"Светлая тема"</string>
+    <string name="trial_anima_first">"Пробная поддержка этого чипа. Сначала попробуйте Anima: если Anima здесь не работает, другие модели тоже не заработают."</string>
+    <string name="info_finetune_s" formatted="false">"Дообученная модель: %s"</string>
 </resources>

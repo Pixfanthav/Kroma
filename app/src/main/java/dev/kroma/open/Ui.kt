@@ -19,7 +19,7 @@ import android.widget.TextView
 /** [content] with a ripple over it while it is touched. The shape of the ripple follows the content's. */
 internal fun MainActivity.ripple(content: Drawable, radius: Int = 14): RippleDrawable {
     val mask = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = px(radius).toFloat() }
-    return RippleDrawable(ColorStateList.valueOf(Color.argb(0x4D, 0xFF, 0xFF, 0xFF)), content, mask)
+    return RippleDrawable(ColorStateList.valueOf(Look.touch), content, mask)
 }
 
 /** [ink] for a control that can be used, a faded one for one that cannot (a flat background looks the same either way). */
@@ -61,8 +61,8 @@ internal fun MainActivity.toggle(label: String, on: Boolean, onWant: (Boolean) -
     val checked = intArrayOf(android.R.attr.state_checked)
     sw.apply {
         text = label; textSize = 15f; setTextColor(enabledInk(INK)); isChecked = on
-        thumbTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(ACCENT, Color.rgb(0xC8, 0xC9, 0xD0)))
-        trackTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(Color.argb(0x80, 0xFA, 0x6F, 0x50), Color.rgb(0x55, 0x58, 0x62)))
+        thumbTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(ACCENT, Look.switchOff))
+        trackTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(Color.argb(0x80, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)), Look.trackOff))
         background = ripple(round(FIELD, 14)); minHeight = px(50); setPadding(px(18), px(8), px(14), px(8)); switchPadding = px(12)
     }
     fun set(v: Boolean) { quiet = true; sw.isChecked = v; quiet = false }

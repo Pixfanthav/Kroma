@@ -187,7 +187,7 @@ private fun analyse(mp3: File, into: SpectrumData, wanted: () -> Boolean): Boole
 /** The bars: white, flat, on one floor. They jump up with the sound and fall back slowly, so they do not flicker. */
 internal class SpectrumView(ctx: Context) : View(ctx) {
     private val shown = FloatArray(Spectrum.BARS)
-    private val paint = Paint().apply { color = Color.WHITE }
+    private val paint = Paint().apply { color = Look.ink }
     private var last = 0L
     /** the frame to head for ([data] null, or not playing: down to the floor); true while any bar still moves */
     fun frame(data: SpectrumData?, at: Int, playing: Boolean): Boolean {
@@ -216,7 +216,7 @@ internal class PlayButton(ctx: Context, private val fill: Int) : View(ctx) {
     var playing = false
         set(v) { if (field != v) { field = v; invalidate() } }
     private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
-    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x1B, 0x12, 0x0F) }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.onAccent }
     override fun onDraw(c: Canvas) {
         val cx = width / 2f; val cy = height / 2f; val r = minOf(cx, cy)
         c.drawCircle(cx, cy, r, disc)
@@ -276,8 +276,8 @@ internal fun MainActivity.songPanel(): View {
     val play = PlayButton(this, ACCENT).apply { isClickable = true; isFocusable = true; contentDescription = tr(R.string.play_the_song)
         foreground = ripple(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT), 24) }
     val seek = SeekBar(this).apply {
-        progressTintList = ColorStateList.valueOf(Color.WHITE); thumbTintList = ColorStateList.valueOf(Color.WHITE)
-        progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(0x60, 0x62, 0x6C)); splitTrack = false }
+        progressTintList = ColorStateList.valueOf(INK); thumbTintList = ColorStateList.valueOf(INK)
+        progressBackgroundTintList = ColorStateList.valueOf(Look.trackOff); splitTrack = false }
     val time = note("", 12f)
     var dragging = false
     val title = note("", 13f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }

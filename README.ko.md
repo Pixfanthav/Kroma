@@ -2,9 +2,11 @@
 
 <h1 align="center"><img src="docs/icon.png" alt="" width="44" align="absmiddle" /> Kroma</h1>
 
+<p align="center"><a href="https://t.me/+hIkBf_hlX280NjM1"><img src="https://img.shields.io/badge/Telegram-Kroma-26A5E4?logo=telegram&logoColor=white" alt="텔레그램 그룹"></a></p>
+
 Kroma는 Snapdragon 폰의 NPU로 이미지 생성 모델을 돌리는 안드로이드 앱입니다. 이미지 모델들을 fp16 가중치 그대로 돌릴 수 있고, 더 빠르게 돌리고 싶으면 INT8로 바꿔 쓸 수 있습니다. 프롬프트와 생성한 이미지는 외부로 전송되지 않습니다.
 
-0.11.0은 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
+0.11.1은 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
 
 [**APK 다운로드**](../../releases/latest) · [**텔레그램**](https://t.me/+hIkBf_hlX280NjM1) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
 
@@ -43,7 +45,7 @@ Kroma는 Snapdragon 폰의 NPU로 이미지 생성 모델을 돌리는 안드로
 
 RAM 12GB 이상인 Snapdragon 폰을 권장하며, RAM 8GB 기기에선 테스트되지 않았습니다. 이미지 모델은 Kroma의 자체 NPU 엔진인 [Kengine](https://github.com/Pixfanthav/Kengine)으로 돌며, 칩 제조사의 AI 런타임이나 SDK를 쓰지 않습니다.
 
-Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원하며, 8s Gen 3·8s Gen 4·7+ Gen 3 폰은 Anima만 시험 지원합니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
+Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원하며, 8s Gen 4 폰은 INT8 전용 경로로 돌아가며, Anima·MOSS-Image는 실기기에서 확인해 지원하고 FLUX.2 Klein·Krea 2는 시험 지원합니다. 8s Gen 3 폰은 같은 경로로 같은 모델을 시험 지원합니다. Anima부터 써 보세요. Anima가 안 되면 다른 모델도 되지 않습니다. 7+ Gen 3 폰은 Anima만 시험 지원합니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
 
 1024×1024 한 장의 생성 시간입니다.
 

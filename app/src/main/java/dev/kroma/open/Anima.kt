@@ -89,7 +89,11 @@ class AnimaGen(
                 OnnxTensor.createTensor(env, LongBuffer.wrap(t5), longArrayOf(1, t5.size.toLong())).use { tgt ->
                     ad.run(mapOf(names[0] to src, names[1] to tgt)).use { floats(it[0]) } } }
         }
-        log("  text qwen ${q.size} t5 ${t5.size} tokens · adapter ${(System.currentTimeMillis() - tAd) / 1000.0}s")
+        var sq = 0.0; var mx = 0f; var bad = 0
+        for (v in adapted) { if (!v.isFinite()) bad++ else { val av = kotlin.math.abs(v); if (av > mx) mx = av; sq += v.toDouble() * v } }
+        val rms = kotlin.math.sqrt(sq / maxOf(adapted.size - bad, 1))
+        log("  text qwen ${q.size} t5 ${t5.size} tokens · adapter ${(System.currentTimeMillis() - tAd) / 1000.0}s · ctx rms %.2f max|x| %.2f nan $bad".format(rms, mx))
+        Engine.nofp16Info()?.let { log("  $it (text)") }
         return FloatArray(CTX * 1024).also { System.arraycopy(adapted, 0, it, 0, minOf(t5.size, CTX) * 1024) }
     }
 
@@ -131,6 +135,7 @@ class AnimaGen(
         // The modulations ([Adaln]) take 2-3 s on the CPU: they are computed while the blocks open, and
         // kept for the next picture with the same steps, LoRA and strength.
         val sig = Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
+        val nSteps = sig.size - 1
         // a checkpoint converted for the engine (kconv) brings its own modulation weights: a fine-tune changes them too
         // the engine's files: a fine-tune the user converted (Custom, extended mode), or the bundle's own
         val engDir = Custom.engineDir(bundle.parentFile!!, "anima")?.also { log("  model: ${it.parentFile?.name}") } ?: File(bundle, "engine")
@@ -145,8 +150,8 @@ class AnimaGen(
                 val t = System.currentTimeMillis()
                 // without a LoRA the same schedule gives the same vectors: kept on disk, computed once
                 val file = if (loraLib != null) null else modsFile(adir, key)
-                file?.let { readMods(it, steps) }?.let { m -> modsCache = key to m; return@FutureTask m to "from the disk ${(System.currentTimeMillis() - t) / 1000.0}s" }
-                val m = Adaln(adDir, loraLib, st).compute(FloatArray(steps) { sig[it].toFloat() })
+                file?.let { readMods(it, nSteps) }?.let { m -> modsCache = key to m; return@FutureTask m to "from the disk ${(System.currentTimeMillis() - t) / 1000.0}s" }
+                val m = Adaln(adDir, loraLib, st).compute(FloatArray(nSteps) { sig[it].toFloat() })
                 modsCache = key to m
                 file?.let { runCatching { writeMods(it, m) } }
                 m to "${(System.currentTimeMillis() - t) / 1000.0}s${if (loraLib != null) " · with the LoRA" else ""}"
@@ -176,6 +181,7 @@ class AnimaGen(
                     eng.step(patches(x), cT, cos, sin, gh * gw, bm, m["final_mod"]!!, res) }
                 tExec += System.currentTimeMillis() - t0
                 if (Advanced.diagLog) log("  HASH step $step x %08x ctx %08x mod %08x f %08x res %08x".format(java.util.Arrays.hashCode(x), java.util.Arrays.hashCode(cT), java.util.Arrays.hashCode(bm), java.util.Arrays.hashCode(m["final_mod"]!!), java.util.Arrays.hashCode(res)))
+                if (step == 0 && cT === ctx) Engine.nofp16Info()?.let { log("  $it (dit)") }
                 onUnit?.invoke(step, at + nbk, nu)
                 val v = unpatch(res); val sf = sigma.toFloat()
                 return FloatArray(LAT) { x[it] - v[it] * sf }
@@ -195,14 +201,15 @@ class AnimaGen(
             val s0 = sig[0].toFloat()
             val x = noise().also { for (j in it.indices) it[j] *= s0 }
             // img2img (the start picture's latent): noised to the sigma of the step it starts from, as the flow does
-            val i0 = if (init != null) from else 0
+            val i0 = if (init != null) from.coerceIn(0, maxOf(nSteps - 1, 0)) else 0
             val n0 = if (init != null && mask != null) FloatArray(LAT) { x[it] / s0 } else null
-            if (init != null) { val sf = sig[from].toFloat(); for (j in 0 until LAT) x[j] = x[j] / s0 * sf + (1 - sf) * init[j] }
+            // i0, not from: a schedule that dropped repeated sigmas has fewer steps than asked
+            if (init != null) { val sf = sig[i0].toFloat(); for (j in 0 until LAT) x[j] = x[j] / s0 * sf + (1 - sf) * init[j] }
             // inpaint: outside the mask the picture is put back, noised to the step's sigma, before every model call; and at the end
             // (Differential Diffusion, as in KreaGen: a cell is redrawn once its mask reaches the step's sigma)
             fun keepOut(s: Float) { if (n0 != null) { val hw = mask!!.size; for (j in 0 until LAT) { val m = mask[j % hw]; if (m <= 0f || m < s) x[j] = s * n0[j] + (1 - s) * init!![j] } } }
             val sampler = FlowSampler(tune.sampler, sig, i0, ::noise, tune.shift)
-            for (i in i0 until steps) {
+            for (i in i0 until nSteps) {
                 if (stop()) break
                 val t0 = System.currentTimeMillis(); val e0 = tExec
                 keepOut(sig[i].toFloat())
@@ -263,7 +270,7 @@ class AnimaGen(
             synchronized(this) { val prev = warming
                 warming = Thread({ prev?.join(); if (file.isFile) return@Thread
                     val t = System.currentTimeMillis()
-                    runCatching { val sig = Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler); val m = Adaln(adDir, null, 1f).compute(FloatArray(steps) { sig[it].toFloat() })
+                    runCatching { val sig = Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler); val m = Adaln(adDir, null, 1f).compute(FloatArray(sig.size - 1) { sig[it].toFloat() })
                         modsCache = key to m; writeMods(file, m) }
                         .onSuccess { log("modulations ahead: $steps steps, ${tune.scheduler} shift ${tune.shift} · ${(System.currentTimeMillis() - t) / 1000.0}s") }
                         .onFailure { log("modulations ahead failed: ${it.message}") } }, "adaln-ahead").apply { isDaemon = true; start() } }

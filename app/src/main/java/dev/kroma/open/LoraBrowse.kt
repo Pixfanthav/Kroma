@@ -20,7 +20,47 @@ object LoraBrowse {
         var srcs: List<ModelSrc.Src> = emptyList(); var fmt = ""; var srcAsked = false
         /** the version's trigger words as Civitai lists them (trainedWords): many files carry none of their own */
         var words: List<String> = emptyList()
+        /** a small sample picture of the version (Civitai's, rated PG only), or null: none, or Hugging Face (its listing has none) */
+        var thumb: String? = null
     }
+
+    /** The version's first sample picture Civitai rates PG (nsfwLevel 1), asked at [px] wide: a still image only, and none at all
+     *  when no picture says its level (not guessed). */
+    fun thumbUrl(v: JSONObject, px: Int = 160): String? {
+        val im = v.optJSONArray("images") ?: return null
+        for (i in 0 until im.length()) {
+            val o = im.optJSONObject(i) ?: continue
+            if (o.optInt("nsfwLevel", 0) != 1 || o.optString("type", "image") != "image") continue
+            val u = o.optString("url").takeIf { it.startsWith("https://image.civitai.com/") } ?: continue
+            // the address carries its size as one path part ("width=450", "original=true"): asked small, not the full picture
+            return Regex("/(width=\\d+|original=true)/").replaceFirst(u, "/width=$px/")
+        }
+        return null
+    }
+
+    private val thumbs = object : android.util.LruCache<String, android.graphics.Bitmap>(8 shl 20) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+    }
+    /** [url]'s picture, cut down to about [px] on its short side (kept in memory for the session); null when it fails */
+    fun thumbBitmap(url: String, px: Int): android.graphics.Bitmap? = runCatching {
+        thumbs.get(url)?.let { return@runCatching it }
+        // at most 4 MB read, whether or not the server says the length
+        val cap = 4 shl 20
+        val bytes = (URL(url).openConnection() as HttpURLConnection).run {
+            connectTimeout = 8000; readTimeout = 8000; setRequestProperty("User-Agent", "Kroma")
+            try {
+                if (responseCode != 200 || contentLength > cap) null
+                else inputStream.use { ins -> val o = java.io.ByteArrayOutputStream(); val buf = ByteArray(16384); var n = 0
+                    while (true) { val r = ins.read(buf); if (r < 0) break; n += r; if (n > cap) return@use null; o.write(buf, 0, r) }; o.toByteArray() }
+            } finally { disconnect() }
+        } ?: return@runCatching null
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return@runCatching null
+        var s = 1; while (minOf(o.outWidth, o.outHeight) / (s * 2) >= px) s *= 2
+        val b = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = s }) ?: return@runCatching null
+        thumbs.put(url, b); b
+    }.getOrNull()
 
     /** the sampler names sites write, as the app's */
     private fun sampler(s: String) = when (s.trim().lowercase().replace(' ', '_')) {
@@ -79,7 +119,7 @@ object LoraBrowse {
             val mb = (f.optDouble("sizeKB", 0.0) / 1024).toInt()
             if (mb > maxMb()) continue
             hits.add(Hit(m.optString("name").trim(), m.optJSONObject("creator")?.optString("username") ?: "", m.optJSONObject("stats")?.optLong("downloadCount") ?: 0,
-                         mb, safeName(f.optString("name")), f.optString("downloadUrl"), "https://civitai.com/models/${m.optLong("id")}").also { it.words = v.optJSONArray("trainedWords")?.let { w -> (0 until w.length()).map { w.optString(it).trim() }.filter { it.isNotEmpty() } }.orEmpty(); if (models) { it.defaults = metaDefaults(v, model); it.srcs = srcs; it.fmt = pickSrc!!.fmt } })
+                         mb, safeName(f.optString("name")), f.optString("downloadUrl"), "https://civitai.com/models/${m.optLong("id")}").also { it.thumb = thumbUrl(v); it.words = v.optJSONArray("trainedWords")?.let { w -> (0 until w.length()).map { w.optString(it).trim() }.filter { it.isNotEmpty() } }.orEmpty(); if (models) { it.defaults = metaDefaults(v, model); it.srcs = srcs; it.fmt = pickSrc!!.fmt } })
         }
         return hits to o.optJSONObject("metadata")?.optString("nextCursor")?.takeIf { it.isNotEmpty() }
     }
@@ -134,33 +174,96 @@ object LoraBrowse {
     fun safeName(name: String) = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_")
         .trim().trimStart('.').ifEmpty { "download" }
 
-    /** Fetches the file; the site redirects to its storage. 401 means the author requires a login. [limitMb]: the largest file taken (a LoRA's by default; a model's when one is downloaded), per call: browsing LoRAs meanwhile
-     *  no longer changes it */
-    fun download(hit: Hit, dst: File, stop: () -> Boolean, limitMb: Int = MAX_MB, progress: (Long, Long) -> Unit) {
-        val (code, loc) = if (hit.repo != null) 302 to hit.url else ask(hit.url)
-        if (code == 401 || code == 403) throw java.io.IOException(LOGIN)
-        if (code !in 300..399 || loc == null) throw java.io.IOException("civitai.com answered $code")
-        val c = URL(loc).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000; c.readTimeout = 30000; c.instanceFollowRedirects = true
+    /** Mirror Hugging Face API and file downloads through hf-mirror.com (synced with [Models.hfMirror]). */
+    @Volatile var hfMirror: Boolean = false
+    private fun hfUrl(u: String) = if (hfMirror) u.replaceFirst("https://huggingface.co/", "https://hf-mirror.com/") else u
+
+    /** Fetches the file with HTTP Range resume and automatic retries; Civitai redirects are re-resolved on retry so expired
+     *  signed URLs recover cleanly. When [resume] is true, an existing `.part` file beside [dst] is continued across runs;
+     *  otherwise it is cleared on start and failure (still resumed across retries within this call). */
+    fun download(hit: Hit, dst: File, stop: () -> Boolean, limitMb: Int = MAX_MB, resume: Boolean = false, progress: (Long, Long) -> Unit) {
+        val part = File(dst.parentFile, dst.name + ".part")
+        // which file the .part was started from (source, total size, ETag): a same-named file from another source or a changed one starts over
+        val meta = File(dst.parentFile, dst.name + ".part.src"); val key = (hit.repo?.let { "$it|" } ?: "") + hit.url
+        fun was() = if (meta.isFile) runCatching { meta.readLines() }.getOrDefault(emptyList()) else emptyList()
+        if (!resume || (part.isFile && was().firstOrNull() != key)) { part.delete(); meta.delete() }
+        val limitBytes = limitMb * 1048576L
+        var tries = 0
         try {
-            if (c.responseCode != 200) throw java.io.IOException("the file host answered ${c.responseCode}")
-            val total = c.contentLengthLong; var got = 0L; var shown = 0L
-            if (total > limitMb * 1048576L) throw java.io.IOException("the file is larger than ${limitMb}MB")
-            c.inputStream.use { i -> dst.outputStream().use { o ->
-                val buf = ByteArray(1 shl 16)
-                while (true) {
-                    if (stop()) throw java.io.IOException("stopped")
-                    val n = i.read(buf); if (n < 0) break
-                    o.write(buf, 0, n); got += n
-                    if (got > limitMb * 1048576L) throw java.io.IOException("the file is larger than ${limitMb}MB")
-                    if (got - shown >= (1 shl 20)) { shown = got; progress(got, total) }
+            while (true) {
+                if (stop()) throw java.io.IOException("stopped")
+                try {
+                    var have = if (part.isFile) part.length() else 0L
+                    if (have > limitBytes) { part.delete(); have = 0L }
+                    val (code, loc0) = if (hit.repo != null) 302 to hfUrl(hit.url) else ask(hit.url)
+                    if (code == 401 || code == 403) { part.delete(); throw java.io.IOException(LOGIN) }
+                    if (code == 404 || code == 410) { part.delete(); meta.delete(); throw java.io.IOException(GONE) }
+                    if (code !in 300..399 || loc0 == null) throw java.io.IOException("civitai.com answered $code")
+                    val loc = if (hit.repo != null) hfUrl(loc0) else loc0
+                    val c = URL(loc).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000; c.readTimeout = 30000; c.instanceFollowRedirects = true
+                    val was = was(); val etag0 = was.getOrNull(2).orEmpty()
+                    // If-Range takes a strong ETag only (a weak one would make the host send the whole file every time)
+                    if (have > 0) { c.setRequestProperty("Range", "bytes=$have-"); if (etag0.isNotEmpty() && !etag0.startsWith("W/")) c.setRequestProperty("If-Range", etag0) }
+                    try {
+                        val rc = c.responseCode
+                        if (rc == 416) {
+                            val cr = c.getHeaderField("Content-Range") ?: ""
+                            val total416 = cr.substringAfter('/', "").toLongOrNull() ?: -1L
+                            if (total416 > 0 && have == total416) break
+                            part.delete(); continue
+                        }
+                        if (rc == 404 || rc == 410) { part.delete(); meta.delete(); throw java.io.IOException(GONE) }
+                        if (rc != 200 && rc != 206) throw java.io.IOException("the file host answered $rc")
+                        val append = rc == 206 && have > 0
+                        var total = -1L
+                        if (append) {
+                            val cr = c.getHeaderField("Content-Range") ?: ""
+                            val start = cr.substringAfter("bytes ", "").substringBefore('-', "").toLongOrNull()
+                            if (start != null && start != have) { part.delete(); continue }
+                            total = cr.substringAfter('/', "").toLongOrNull() ?: if (c.contentLengthLong > 0) have + c.contentLengthLong else -1L
+                            val total0 = was.getOrNull(1)?.toLongOrNull() ?: -1L
+                            if (total0 > 0 && total > 0 && total != total0) { part.delete(); meta.delete(); continue }
+                            Logs.add("download resume ${dst.name} at ${have shr 20}MB / ${if (total > 0) total shr 20 else 0}MB")
+                        } else {
+                            have = 0L; total = c.contentLengthLong
+                        }
+                        if (total > limitBytes) { part.delete(); meta.delete(); throw java.io.IOException("the file is larger than ${limitMb}MB") }
+                        runCatching { meta.writeText(key + "\n" + total + "\n" + (c.getHeaderField("ETag") ?: etag0)) }
+                        var got = have; var shown = have
+                        if (have > 0) progress(got, total)
+                        c.inputStream.use { i -> java.io.FileOutputStream(part, append).use { o ->
+                            val buf = ByteArray(1 shl 16)
+                            while (true) {
+                                if (stop()) throw java.io.IOException("stopped")
+                                val n = i.read(buf); if (n < 0) break
+                                o.write(buf, 0, n); got += n
+                                if (got > limitBytes) { part.delete(); throw java.io.IOException("the file is larger than ${limitMb}MB") }
+                                if (got - shown >= (1 shl 20)) { shown = got; progress(got, total) }
+                            }
+                        } }
+                        if (total > 0 && got != total) throw java.io.IOException("the download was cut short (${got shr 20}/${total shr 20}MB)")
+                        break
+                    } finally { c.disconnect() }
+                } catch (e: java.io.IOException) {
+                    if (stop() || e.message == "stopped" || e.message == LOGIN || e.message == GONE || e.message?.startsWith("the file is larger") == true) throw e
+                    if (++tries >= 8) throw e
+                    Logs.add("download retry $tries ${dst.name}: ${e.message?.take(120)}")
+                    var w = 0; while (w < 2000 * tries && !stop()) { Thread.sleep(200); w += 200 }
                 }
-            } }
-            if (total > 0 && got != total) throw java.io.IOException("the download was cut short")
-        } finally { c.disconnect() }
+            }
+            dst.delete()
+            if (!part.renameTo(dst)) throw java.io.IOException("could not move downloaded file into place")
+            meta.delete()
+        } catch (e: Throwable) {
+            if (!resume) { part.delete(); meta.delete() }
+            throw e
+        }
     }
 
     const val LOGIN = "login required"
+    /** 404 / 410: the file is not there, so no retry */
+    const val GONE = "the file is no longer there"
 
     // ---------------------------------------------------------------- Hugging Face: public, ungated repositories only
     /** the base models whose fine-tunes (models) or adapters (LoRAs) the Hub tags with base_model:<relation>:<id> */
@@ -172,9 +275,9 @@ object LoraBrowse {
     private val HF_SORT = listOf("downloads", "likes", "lastModified")
 
     private fun get(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = URL(hfUrl(url)).openConnection() as HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = 30000
-        try { if (c.responseCode != 200) throw java.io.IOException("huggingface.co answered ${c.responseCode}"); return c.inputStream.bufferedReader().readText() }
+        try { if (c.responseCode != 200) throw java.io.IOException("${c.url.host} answered ${c.responseCode}"); return c.inputStream.bufferedReader().readText() }
         finally { c.disconnect() }
     }
 
@@ -202,7 +305,7 @@ object LoraBrowse {
         val all = (0 until a.length()).map { a.getJSONObject(it) }
             .filter { it.optString("type") == "file" && (it.optString("path").endsWith(".safetensors", true) || models && it.optString("path").endsWith(".gguf", true)) }
             .map { it.optString("path") to (it.optLong("size") shr 20).toInt() }
-        fun url(path: String) = "https://huggingface.co/$repo/resolve/main/" + path.split('/').joinToString("/") { enc(it) }
+        fun url(path: String) = hfUrl("https://huggingface.co/$repo/resolve/main/" + path.split('/').joinToString("/") { enc(it) })
         if (!models) return all.filter { it.second in 1..maxMb() }.sortedByDescending { it.second }.map { ModelSrc.Src(it.first, it.second, "", url(it.first)) }
         val part = Regex("-\\d{5}-of-\\d{5}\\.safetensors$")
         val parts = all.filter { part.containsMatchIn(it.first) && !ModelSrc.isPart(it.first) }.groupBy { it.first.replace(part, "") }
@@ -217,6 +320,6 @@ object LoraBrowse {
     /** the hit's file chosen: its download address */
     fun hfChoose(hit: Hit, path: String, mb: Int, fmt: String = "") {
         hit.file = path.substringAfterLast('/'); hit.sizeMb = mb; hit.fmt = fmt
-        hit.url = "https://huggingface.co/${hit.repo}/resolve/main/" + path.split('/').joinToString("/") { enc(it) }
+        hit.url = hfUrl("https://huggingface.co/${hit.repo}/resolve/main/" + path.split('/').joinToString("/") { enc(it) })
     }
 }

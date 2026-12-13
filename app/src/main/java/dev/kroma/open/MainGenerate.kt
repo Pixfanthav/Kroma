@@ -78,6 +78,7 @@ internal fun MainActivity.maskDialog() {
  *  tables), SDXL (the width 1024, the engine's last level), YuE. */
 internal fun MainActivity.sizeOf(model: String, ratio: Int): Pair<Int, Int> {
     val (_, w0, h0) = RATIOS[ratio]
+    if (model == "zimage") return 1024 to 1024      // its one checked size
     if (!sizeScalable(model)) return w0 to h0
     return fitArea(w0, h0, sizeCap(model)).let { if (model == "sdxl") sdxlFit(it) else it }
 }
@@ -93,7 +94,7 @@ internal fun fitArea(w: Int, h: Int, cap: Double): Pair<Int, Int> {
     return side(w) to side(h)
 }
 /** The size the screen asks for: the two size sliders where the model takes any size (free ratio, area at most the model's cap), else the ratio's. */
-internal fun MainActivity.curSize(model: String, ratio: Int): Pair<Int, Int> =
+internal fun MainActivity.curSize(model: String, ratio: Int): Pair<Int, Int> = if (model == "zimage") 1024 to 1024 else
     (if (!sizeScalable(model) || sizeW <= 0 || sizeH <= 0) sizeOf(model, ratio) else fitArea(sizeW, sizeH, sizeCap(model))).let { if (model == "sdxl") sdxlFit(it) else it }
 /** SDXL's engine pads each level's latent width to 32 (the picture's width to 256 at the top) and its attention holds at most 6144 tokens at
  *  the middle level (1024 x 1536's; 1216 x 832 padded to 128s broke on an 8 Gen 2): the height cut to fit */
@@ -102,7 +103,7 @@ internal fun sdxlFit(s: Pair<Int, Int>): Pair<Int, Int> {
     val h1max = 6144 / w1; val hmax = h1max * 16 / 64 * 64
     return s.first to minOf(s.second, hmax).coerceAtLeast(256)
 }
-internal fun sizeScalable(model: String) = model != "yue"
+internal fun sizeScalable(model: String) = model != "yue" && model != "zimage"
 
 internal fun MainActivity.generate(jobs: List<Job>) {
     if (uiPreview) { status(tr(R.string.ui_preview_this_phone_cannot_run)); return }
@@ -157,6 +158,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                     (Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps
                 if (jobs[k].model == "yue") { if (makeSong(root, prompt, seed, k, count, tRun)) made++; continue }
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
+                if (jobs[k].model == "zimage") { if (makeZImage(root, qtok, prompt, steps, seed, k, count, tRun)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 if (jobs[k].model == "moss") { if (makeMoss(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 val anima = jobs[k].model == "anima"
@@ -227,6 +229,17 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (xs == null) { status(tr(R.string.stopped_nothing_saved_under_half)); break }
                 status(tr(R.string.decoding)); graphView?.let { it.active = "vae"; it.progress = -1f }
                 val bmp = KreaGen.decode(root, xs, h / 8, w / 8)
+                run {
+                    val bw = bmp.width; val bh = bmp.height; val step = maxOf(1, minOf(bw, bh) / 64)
+                    var sum = 0.0; var sq = 0.0; var lo = 255; var hi = 0; var cnt = 0
+                    var yy = 0; while (yy < bh) { var xx = 0; while (xx < bw) {
+                        val p = bmp.getPixel(xx, yy); val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
+                        for (c in intArrayOf(r, g, b)) { sum += c; sq += c * c; if (c < lo) lo = c; if (c > hi) hi = c; cnt++ }
+                        xx += step }; yy += step }
+                    val mean = sum / maxOf(cnt, 1); val std = kotlin.math.sqrt(maxOf(0.0, sq / maxOf(cnt, 1) - mean * mean))
+                    Logs.add("  image rgb mean %.1f std %.1f range %d..%d".format(mean, std, lo, hi))
+                    Engine.nofp16Info()?.let { Logs.add("  $it (vae)") }
+                }
                 val meta = org.json.JSONObject().apply {
                     put("model", modelName(chip!!, jobs[k].model, weightFmt(jobs[k].model))); put("app", "Kroma"); put("ai_generated", true)
                     put("prompt", prompt); put("seed", seed); put("steps", if (stopRequested) doneSteps else steps); put("width", w); put("height", h)
@@ -241,7 +254,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
                 // the first two finished pictures only: asking every time would be a nuisance
                 // only the trial chips (8s Gen 3, 8s Gen 4, 7+ Gen 3) are asked: their log is what tells whether they work at all
-                if (chip?.animaOnly == true) prefs.getInt("log_asks", 0).let { n -> if (n < 2) { prefs.edit().putInt("log_asks", n + 1).apply(); runOnUiThread { askTv.visibility = View.VISIBLE } } }
+                if (chip?.animaOnly == true || chip?.noFp16 == true) prefs.getInt("log_asks", 0).let { n -> if (n < 2) { prefs.edit().putInt("log_asks", n + 1).apply(); runOnUiThread { askTv.visibility = View.VISIBLE } } }
                 status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote() + if (pending.isEmpty()) "" else "\n" + tr(R.string.not_saved_yet))
             }
         } catch (e: InterruptedException) {
@@ -309,6 +322,42 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         if (fineTune) Advanced.custom(id).takeIf { it.isNotEmpty() }?.let { put("finetune", it) }
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, id)) return false
+    Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
+    status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
+    return true
+}
+
+/** One Z-Image Turbo picture (ZImageGen: zimage_bundle/): 1024 x 1024, the slider's steps (8 usual), one pass. True when it was saved. */
+internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, steps: Int, seed: Long, k: Int, count: Int, tRun: Long): Boolean {
+    val b = File(root, "zimage_bundle"); var t1 = 0L
+    runOnUiThread { bar.progress = 0; bar.isIndeterminate = true }
+    status(tr(R.string.preparing))
+    val x0 = ZImageGen(File(b, "engine")) { Logs.add(it) }.use { g ->
+        val t0 = System.currentTimeMillis()
+        val ids = ZImageGen.promptIds(qtok, prompt); val hid = g.encode(File(b, "kte"), ids)
+        Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + hid.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
+        val preview = { x: FloatArray -> runCatching { ZImageGen.preview(x) }.getOrNull()?.let { p -> runOnUiThread { img.setImageBitmap(p) }; graphView?.picture = p }; Unit }
+        val nb = 32; val total = steps * nb
+        g.generate(hid, ids.size, seed, steps, { stopRequested }, preview) { i, u ->
+            stepNow = i; stepsNow = steps
+            val done = i * nb + u
+            if (done == 1) { t1 = System.currentTimeMillis(); runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }
+            val left = if (done > 1) (System.currentTimeMillis() - t1) * (total - done) / (done - 1) / 1000 else 0L
+            val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, steps, done * 100 / total, hhmm(left))
+            if (!stopRequested) status(line)
+            runOnUiThread { bar.setProgress(done * 100, true) }
+            if (u % 8 == 0 || u == nb) GenService.update(this, line, done, total)
+        }
+    }
+    if (stopRequested) { status(tr(R.string.stopped)); return false }
+    status(tr(R.string.decoding))
+    val tVae = System.currentTimeMillis()
+    val bmp = ZImageGen.decode(x0, File(b, "vae")).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
+    val meta = org.json.JSONObject().apply {
+        put("model", modelName(chip!!, "zimage", weightFmt("zimage"))); put("app", "Kroma"); put("ai_generated", true)
+        put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", 1024); put("height", 1024)
+    }.toString()
+    if (!deliver(bmp, prompt, "kroma_$seed", meta, "zimage")) return false
     Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
     status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
     return true
@@ -572,7 +621,8 @@ internal fun MainActivity.keep(bmp: Bitmap, name: String, meta: String?): File {
     // pictures waiting to be saved, which keep the file, all showed the last one
     val dir = File(cacheDir, "pictures").apply { mkdirs() }
     var f = File(dir, "$name.png"); var k = 2; while (f.exists()) f = File(dir, "${name}_${k++}.png")
-    f.writeBytes(meta?.let { m -> PngMeta.withText(png, m) } ?: png)
+    // two chunks: our own JSON (read back by the app) and the A1111 "parameters" text, which Civitai and other tools read
+    f.writeBytes(meta?.let { m -> PngMeta.withText(png, m).let { p -> PngMeta.a1111(m, BuildConfig.VERSION_NAME)?.let { PngMeta.withText(p, it, "parameters") } ?: p } } ?: png)
     if (!(prefs.getBoolean("auto_save", false) && export(f) != null)) synchronized(pending) { pending.add(f) }
     return f
 }

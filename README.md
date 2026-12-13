@@ -2,9 +2,11 @@
 
 <h1 align="center"><img src="docs/icon.png" alt="" width="44" align="absmiddle" /> Kroma</h1>
 
+<p align="center"><a href="https://t.me/+hIkBf_hlX280NjM1"><img src="https://img.shields.io/badge/Telegram-Kroma-26A5E4?logo=telegram&logoColor=white" alt="Telegram group"></a></p>
+
 Kroma is an Android app that runs image generation models on the NPU of Snapdragon phones. It can run the image models with their fp16 weights as they are, or in INT8 when you want them faster. Prompts and generated images are never sent outside the phone.
 
-0.11.0 is a beta: it has been checked on only a few phones, so please report what goes wrong.
+0.11.1 is a beta: it has been checked on only a few phones, so please report what goes wrong.
 
 [**Download the APK**](../../releases/latest) · [**Telegram group**](https://t.me/+hIkBf_hlX280NjM1) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
 
@@ -43,7 +45,7 @@ You choose the models to download inside the app, and it shows the size before d
 
 A Snapdragon phone with 12 GB of RAM or more is recommended; phones with 8 GB have not been tested. The image models run on Kroma's own NPU engine, [Kengine](https://github.com/Pixfanthav/Kengine), without a chip maker's AI runtime or SDK.
 
-Snapdragon 8 Gen 5 phones have trial support on the same engine as the 8 Elite Gen 5, and 8s Gen 3, 8s Gen 4 and 7+ Gen 3 phones have trial support for Anima only. The trial chips have not been confirmed on a real phone yet. If you try one, please share the log with Settings → Send the log, whether or not an image was generated.
+Snapdragon 8 Gen 5 phones have trial support on the same engine as the 8 Elite Gen 5, 8s Gen 4 phones run on an INT8-only path: Anima and MOSS-Image are supported, checked on a real phone, and FLUX.2 Klein and Krea 2 have trial support. 8s Gen 3 phones have trial support on the same path for the same models; try Anima first: if it fails, the other models will not work either. 7+ Gen 3 phones have trial support for Anima only. SDXL, the upscaler and YuE2 are not offered on these chips. The trial chips have not been confirmed on a real phone yet. If you try one, please share the log with Settings → Send the log, whether or not an image was generated.
 
 Time for one 1024×1024 image:
 

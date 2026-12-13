@@ -74,7 +74,14 @@ object Custom {
     /** the converted size of a checkpoint file of [bytes] stored as [srcFmt] (ModelSrc's names; unknown: 2 bytes a weight), in the
      *  chosen format: fp16 2 bytes a weight, Q8 17/16, Q4 9/16. An fp8 file grows to twice its size in fp16, an fp32 one halves */
     fun outBytes(bytes: Long, srcFmt: String = "") : Long {
-        val inPer = when (srcFmt) { "f32" -> 4.0; "fp8" -> 1.0; "q8_0" -> 34.0 / 32; "q4_0" -> 18.0 / 32; else -> 2.0 }
+        val inPer = when {
+            srcFmt == "f32" -> 4.0; srcFmt == "fp8" -> 1.0
+            srcFmt.startsWith("q8") -> 34.0 / 32; srcFmt == "q6_k" -> 210.0 / 256
+            srcFmt.startsWith("q5") -> 176.0 / 256; srcFmt == "q4_0" || srcFmt == "q4_1" -> 18.0 / 32
+            srcFmt.startsWith("q4") || srcFmt.startsWith("iq4") -> 144.0 / 256
+            srcFmt.startsWith("q3") -> 110.0 / 256; srcFmt.startsWith("q2") -> 84.0 / 256
+            else -> 2.0
+        }
         val outPer = when (Advanced.convertFormat) { "q8", "i8" -> 17.0 / 16; "q4" -> 9.0 / 16; else -> 2.0 }
         return (bytes / inPer * outPer).toLong()
     }
@@ -138,11 +145,11 @@ object Custom {
     }
 
     /**
-     * Converts [src] (a path the converter process can open: /proc/<pid>/fd/<n> for a picked document) into custom/[name].
+     * Converts [src] (a path the converter process can open, or "-" for [input], a picked document's fd given as its stdin) into custom/[name].
      * [progress] gets (blocks done, blocks); the result is the kind ("anima" / "krea"), or an exception with the converter's last words.
      * A failed or stopped conversion leaves nothing behind.
      */
-    fun convert(libDir: String, models: File, src: String, name: String, stop: () -> Boolean, progress: (Int, Int) -> Unit): String {
+    fun convert(libDir: String, models: File, src: String, name: String, stop: () -> Boolean, input: android.os.ParcelFileDescriptor? = null, progress: (Int, Int) -> Unit): String {
         val fmt = Advanced.convertFormat
         val dir = File(root(models), name)
         require(!dir.exists()) { "$name exists" }           // never a folder that is already there (it is deleted on a failure)
@@ -155,12 +162,22 @@ object Custom {
             // marks the folder as the app's own work in progress: only such folders are ever cleaned up as unfinished
             File(dir, UNFINISHED).writeText("")
             // SDXL: its text encoders' weights written over the built-in ones' copies (kconv, the bundle's te/clip_map.txt)
-            val pr = ProcessBuilder(File(libDir, "libkconv.so").absolutePath, src, out.absolutePath, "4", fmt).redirectErrorStream(true)
-                .apply { environment()["KX_TE"] = File(models, "sdxl_bundle/te").absolutePath }.start()
+            val pb = ProcessBuilder(File(libDir, "libkconv.so").absolutePath, src, out.absolutePath, "4", fmt).redirectErrorStream(true)
+                .apply { environment()["KX_TE"] = File(models, "sdxl_bundle/te").absolutePath }
+            // a picked document: its fd put on our fd 0 for the moment kconv starts, which inherits it as its stdin
+            // (ProcessBuilder takes no fd, and reopening it by a /proc path is refused)
+            val pr = if (input == null) pb.start() else synchronized(Custom) {
+                pb.redirectInput(ProcessBuilder.Redirect.INHERIT)
+                val saved = android.system.Os.dup(java.io.FileDescriptor.`in`)
+                try { android.system.Os.dup2(input.fileDescriptor, 0); pb.start() }
+                finally { android.system.Os.dup2(saved, 0); android.system.Os.close(saved) }
+            }
             p = pr
             val stopper = Thread { try { while (pr.isAlive) { if (stop()) { end(); break }; Thread.sleep(300) } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
             pr.inputStream.bufferedReader().forEachLine { l ->
                 tail.addLast(l); if (tail.size > 4) tail.removeFirst()
+                // Z-Image: the converter reads it, the app does not run it yet. Stopped here, not after the whole conversion
+                if (l.startsWith("Z-Image")) { end(); throw IllegalStateException("Z-Image models are not supported yet") }
                 Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); if (l.startsWith("Krea")) kind = "krea" else if (l.startsWith("MOSS")) kind = "moss" else if (l.startsWith("FLUX.2 Klein")) kind = "klein" else if (l.startsWith("SDXL")) kind = "sdxl"; progress(0, nb) }
                 if (l.startsWith("block ") && l.contains("done")) progress(++done, nb)
             }

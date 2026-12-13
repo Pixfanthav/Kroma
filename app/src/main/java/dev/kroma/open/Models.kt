@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 class Models(private val ctx: Context) {
     val root: File = ctx.getExternalFilesDir(null)!!
     val bundle get() = File(root, "krea_bundle")
-    private val prefs = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).also { LoraBrowse.hfMirror = it.getBoolean("hf_mirror", false) }
 
     /** Where the models come from: the repository of this phone's NPU generation ([SERVERS]). There is nothing to type in. */
     val server: String get() = Chip.detect()?.let { SERVERS[it.tag] }.orEmpty()
@@ -69,6 +69,11 @@ class Models(private val ctx: Context) {
         Pack(o.getString("id"), tr(o.getString("name"), o.optString("name_ko", o.getString("name"))), o.optString("kind") == "model", groups(o.getJSONArray("groups"))) } }.sortedBy { if (it.id == "yue") 1 else 0 } } ?: emptyList())  // the song model after the image models
         // a cut-down v73 (Chip.SMALL73): Anima and the options that run on the CPU, no other model and no upscaler (laid out for 8 MB)
         .filter { p -> Chip.detect()?.animaOnly != true || p.id == "anima" || (!p.isModel && p.id != "upscale") }
+        // Z-Image: checked on 8 Gen 2 and 8 Elite Gen 5 only
+        .filter { p -> p.id != "zimage" || ZImageGen.chipOk(Chip.detect()) }
+        // 8s Gen 4 and 8s Gen 3 run on the int8-only path: SDXL stopped the DSP there (forced test on 8 Gen 2), the upscaler and
+        // the song model were not run on it, so they stay off until they are
+        .filter { p -> Chip.detect()?.noFp16 != true || (!p.id.startsWith("sdxl") && p.id != "upscale" && p.id != "yue") }
     fun baseGroups(): List<Group> = manifest()?.optJSONArray("base")?.let { groups(it) } ?: emptyList()
 
     private fun set(m: JSONObject, name: String): List<Item> {
@@ -77,7 +82,11 @@ class Models(private val ctx: Context) {
     }
 
     /** The files one pack needs on this chip, without the shared base (and without its image model when kept without one). */
-    fun filesOf(id: String, chip: Chip): List<Item> = allFilesOf(id, chip).filter { hasBase(id) || it.group != "dit" }
+    fun filesOf(id: String, chip: Chip): List<Item> = allFilesOf(id, chip).filter { hasBase(id) || !isBase(it) }
+    /** a file of the built-in image model, left out with it. krea.txt sits in that group on the server but is the bundle's shape
+     *  (token budget, text rows), not a weight: a fine-tune brought in needs it too, so it is never left out (a phone that kept
+     *  Krea without its built-in model stopped every run at "krea.txt: open failed: ENOENT") */
+    fun isBase(it: Item) = it.group == "dit" && !it.path.endsWith("/krea.txt")
     /** all of a pack's files, its image model included, in the weight format chosen for it ([fmt]) */
     fun allFilesOf(id: String, chip: Chip): List<Item> = manifest()?.let { m ->
         val all = set(m, id) + set(m, "$id@${chip.tag}")
@@ -89,8 +98,13 @@ class Models(private val ctx: Context) {
      *  each replacing the image model's block files (and adding format.txt, which the engine reads: none = fp16). INT8 took Q8's place
      *  (0.11.0): a "<pack>~q8" set still in the manifest is offered only to a phone that has it, so it stays whole until it changes */
     fun formats(id: String): List<String> = manifest()?.getJSONObject("sets")?.let { s ->
+        if (Chip.detect()?.noFp16 == true && s.has("$id~i8")) return@let listOf("i8")
         listOf("f16") + listOf("i8", "q4").filter { s.has("$id~$it") } + listOf("q8").filter { s.has("$id~$it") && prefs.getString("fmt_have_$id", "f16") == "q8" } } ?: listOf("f16")
-    fun fmt(id: String): String = prefs.getString("fmt_$id", "f16")!!.takeIf { it in formats(id) } ?: "f16"
+    fun fmt(id: String): String {
+        val fmts = formats(id)
+        val def = if (Chip.detect()?.noFp16 == true && "i8" in fmts) "i8" else "f16"
+        return prefs.getString("fmt_$id", def)!!.takeIf { it in fmts } ?: def
+    }
     fun setFmt(id: String, f: String) { prefs.edit().putString("fmt_$id", f).apply() }
     /** The text encoder's own weight format, chosen apart from the image model's: "f16" or "q8" (the set "<pack>~te8", present for the
      *  packs with a big encoder; it replaces the encoder's files and adds kte/format.txt, which the encoder reads: none = fp16). */
@@ -98,7 +112,7 @@ class Models(private val ctx: Context) {
     fun teFmt(id: String): String = prefs.getString("tfmt_$id", "f16")!!.takeIf { it in teFormats(id) } ?: "f16"
     fun setTeFmt(id: String, f: String) { prefs.edit().putString("tfmt_$id", f).apply() }
     /** Download through the Hugging Face mirror (hf-mirror.com) for those who cannot reach huggingface.co: the same files, each still hash-checked. */
-    var hfMirror: Boolean get() = prefs.getBoolean("hf_mirror", false); set(v) { prefs.edit().putBoolean("hf_mirror", v).apply() }
+    var hfMirror: Boolean get() = prefs.getBoolean("hf_mirror", false); set(v) { prefs.edit().putBoolean("hf_mirror", v).apply(); LoraBrowse.hfMirror = v }
     /** One small GET of the model repository's config.json when a pack's download starts: Hugging Face counts requests to that file
      *  as downloads of the repository (the model repositories have no other file it counts), so this is the pack's install count. */
     fun countInstall(id: String, chip: Chip) { runCatching {
