@@ -6,7 +6,7 @@
 
 Metheus (formerly Kroma) is an Android app that runs image generation models on the NPU of Snapdragon phones. It can run the image models with their fp16 weights as they are, or in INT8 when you want them faster. Prompts and generated images are never sent outside the phone.
 
-0.12.0 is a beta: it has been checked on only a few phones, so please report what goes wrong.
+0.12.1 is a beta: it has been checked on only a few phones, so please report what goes wrong.
 
 [**Download the APK**](../../releases/latest) · [**Telegram group**](https://t.me/+hIkBf_hlX280NjM1) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
 

@@ -99,7 +99,7 @@ object TagSnap {
             fun key(p: String) = p.lowercase().replace('_', ' ').split(' ').filter { it.isNotEmpty() }.joinToString(" ")
             for (p in parts) { if (quoted(p)) continue; val k = key(p); val t = if (k in ix.nameSet) k else ix.alias[k]; if (t != null && t != p) to[p] = t }
             val short = parts.filter { p -> !quoted(p) && p !in to && key(p) !in ix.nameSet && p.split(' ').count { it.isNotEmpty() } <= 4 && p.all { it.code < 128 } }.distinct()
-            if (short.isEmpty()) { log("tags ${System.currentTimeMillis() - t0} ms: " + (if (to.isEmpty()) "no change" else to.entries.joinToString { "${it.key} -> ${it.value}" })); return Translator.Quotes.restore(parts.joinToString(", ") { to[it] ?: it }, qs) ?: text }
+            if (short.isEmpty()) { log("tags ${System.currentTimeMillis() - t0} ms: " + (if (to.isEmpty()) "no change" else "${to.size} item(s) changed")); return Translator.Quotes.restore(parts.joinToString(", ") { to[it] ?: it }, qs) ?: text }
             val e = embed(ix, short); val n = ix.names.size.coerceAtMost(ix.vec.size / DIM)
             for ((k, item) in short.withIndex()) {
                 var best = -1f; var bi = -1; val q = e[k]
@@ -107,7 +107,7 @@ object TagSnap {
                 if (bi >= 0 && best >= THR && !ix.names[bi].equals(item, ignoreCase = false)) to[item] = ix.names[bi]
             }
             val out = parts.joinToString(", ") { to[it] ?: it }
-            log("tags (EmbeddingGemma) ${System.currentTimeMillis() - t0} ms: " + (if (to.isEmpty()) "no change" else to.entries.joinToString { "${it.key} -> ${it.value}" }))
+            log("tags (EmbeddingGemma) ${System.currentTimeMillis() - t0} ms: " + (if (to.isEmpty()) "no change" else "${to.size} item(s) changed"))
             Translator.Quotes.restore(out, qs) ?: text
         }.getOrElse { log("tags failed: ${it.message}"); text }
     }

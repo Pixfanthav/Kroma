@@ -114,6 +114,6 @@ object Translator {
             val out = p.inputStream.bufferedReader().readText()
             if (!p.waitFor(90, TimeUnit.SECONDS)) { p.destroyForcibly(); null }
             else out.substringBefore("[end of text]").substringBefore("<|plamo").trim().takeIf { it.isNotEmpty() }
-        }.getOrNull().also { log("translation $lang -> en (PLaMo) ${System.currentTimeMillis() - t0} ms: ${it ?: "failed"}") }
+        }.getOrNull().also { log("translation $lang -> en (PLaMo) ${System.currentTimeMillis() - t0} ms: ${it?.let { t -> "${t.length} characters" } ?: "failed"}") }
     }
 }
