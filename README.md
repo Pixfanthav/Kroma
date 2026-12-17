@@ -17,6 +17,7 @@ Metheus (formerly Kroma) is an Android app that runs image generation models on 
 ## Features
 
 * The original fp16 weights are the default; INT8 (half the size, faster) or Q4 are there to switch to.
+* Pictures up to 2048×2048 (Krea 2 in fp16 up to 1536×1536; phones with less NPU memory up to 1408×1408).
 * Anima Turbo comes in 1.1 by default, with 1.0 and 1.2 to choose from.
 * .safetensors and .gguf fine-tunes are converted on the phone.
 * LoRAs (LoKr and DoRA included) come from a file or the Civitai and Hugging Face browsers, and are applied at run time (rank up to 4096, 512 for SDXL).
