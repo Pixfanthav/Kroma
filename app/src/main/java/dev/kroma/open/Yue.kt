@@ -25,14 +25,14 @@ object Yue {
     /** [seconds]: the length aimed at (yue-synth's --duration, a target it ends near); [floor]: no end before this many seconds
      *  (a length the user chose; 0 leaves it to the model) */
     fun make(libDir: String, root: File, prompt: String, seconds: Int, seed: Long, out: File, log: (String) -> Unit,
-             onStage: (String, Int, Int) -> Unit, stop: () -> Boolean, floor: Int = 0, systemFirst: Boolean = false): Boolean {
+             onStage: (String, Int, Int) -> Unit, stop: () -> Boolean, floor: Int = 0, systemFirst: Boolean = false, steps: Int = 32): Boolean {
         val d = dir(root); val (style, lyrics) = split(prompt)
         val req = File(d, "request.json")
         req.writeText(org.json.JSONObject().put("style", style).put("lyrics", lyrics).put("cot", "full").toString())
         out.delete()
         val cmd = listOf(File(libDir, "libyuesynth.so").absolutePath, "--model", File(d, "YuE2-3B-Q8_0.gguf").absolutePath,
             "--vae", File(d, "YuE2-Vae-F32.gguf").absolutePath, "--request", req.absolutePath, "--out", out.absolutePath,
-            "--seed", "$seed", "--lm-seed", "$seed") + (if (seconds > 0) listOf("--duration", "$seconds") else emptyList())
+            "--seed", "$seed", "--lm-seed", "$seed", "--steps", "$steps") + (if (seconds > 0) listOf("--duration", "$seconds") else emptyList())
         val pb = ProcessBuilder(cmd).directory(d).redirectErrorStream(true)
         // /vendor/lib64 for libcdsprpc.so: a process the app starts does not get the vendor libraries the app's own one does.
         // [systemFirst]: /system/lib64 ahead of it, tried only after the usual order would not link: a phone whose /vendor/lib64 has
@@ -78,7 +78,7 @@ object Yue {
             if (stop()) return false
             if (rc != 0 && !systemFirst && tail.any { "CANNOT LINK EXECUTABLE" in it }) {
                 log("  yue: did not link with the vendor libraries first, trying the system's first")
-                p.destroy(); return make(libDir, root, prompt, seconds, seed, out, log, onStage, stop, floor, systemFirst = true)
+                p.destroy(); return make(libDir, root, prompt, seconds, seed, out, log, onStage, stop, floor, systemFirst = true, steps = steps)
             }
             if (rc != 0 || !out.isFile) error("yue-synth exit $rc: " + tail.takeLast(6).joinToString(" | "))
             return true

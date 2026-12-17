@@ -47,7 +47,7 @@ object PngMeta {
         j.optString("model").takeIf { it.isNotEmpty() }?.let { kv += "Model: " + it.replace(",", "") }
         j.optString("finetune").takeIf { it.isNotEmpty() }?.let { kv += "Fine-tune: " + it.replace(",", "") }
         if (j.has("denoise")) kv += "Denoising strength: ${j.getDouble("denoise")}"
-        kv += "Version: Kroma $version"
+        kv += "Version: Metheus $version"
         prompt + loras + (j.optString("negative").takeIf { it.isNotEmpty() }?.let { "\nNegative prompt: $it" } ?: "") + "\n" + kv.joinToString(", ")
     }.getOrNull()
     // the app's sampler names (Advanced.SAMPLERS) as A1111 / ComfyUI write them

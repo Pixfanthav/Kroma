@@ -98,21 +98,27 @@ enum class Chip(val tag: String, val arch: String, val socs: Map<String, String>
     // 8s Gen 3 (SM8635) and 7+ Gen 3 (SM7675) are v73 by number with less VTCM: listed as [SMALL73] below (Anima only).
     // 8s Gen 3 has no working fp16 HMX either (its log: fp16 tile error 100%): INT8 only, like 8s Gen 4 ([noFp16]), and offered the
     // same models as a trial; with its 4 MB of VTCM, a part laid out for 8 MB says so and stops.
-    // 8s Gen 4 (SM8735) has 8 MB VTCM and no fp16 HMX: engine auto-switches to pure int8 HMX (NOFP16), all v73 models offered (unconfirmed/beta).
-    GEN2("8gen2", "v73", linkedMapOf("SM8550" to "Snapdragon 8 Gen 2", "SM8735" to "Snapdragon 8s Gen 4"), setOf("SM8550")),
+    // 8s Gen 4 (SM8735): 4 MB VTCM and the INT8-only path; no longer beta from 0.11.3.
+    GEN2("8gen2", "v73", linkedMapOf("SM8550" to "Snapdragon 8 Gen 2", "SM8735" to "Snapdragon 8s Gen 4"), setOf("SM8550", "SM8735")),   // 8s Gen 4 out of beta (0.11.3)
     GEN3("8gen3", "v75", linkedMapOf("SM8650" to "Snapdragon 8 Gen 3"), setOf("SM8650")),
     ELITE("8elite", "v79", linkedMapOf("SM8750" to "Snapdragon 8 Elite"), setOf("SM8750")),
     // 8 Gen 5 (SM8845): the same v81 NPU (HMX 1, HVX 8, fp16) with half the scalar units; its VTCM is not in Qualcomm's brief.
     // Elite Gen 5's downloads and engine, untried (shown as beta): a VTCM under 8 MB shows in the diagnosis and the log
     ELITE5("8elite_gen5", "v81", linkedMapOf("SM8850" to "Snapdragon 8 Elite Gen 5", "SM8845" to "Snapdragon 8 Gen 5"), setOf("SM8850")),
-    // the cut-down v73s (8s Gen 3, 7+ Gen 3): 8 Gen 2's downloads and engine, Anima only and untried: the engine asks
+    // 7 Gen 4 (SM7750, 0.11.3): v73 with no fp16 HTP in Qualcomm's own device list (htp-supports-fp16 false), VTCM not published:
+    // INT8 only like 8s Gen 4 and Anima only like 7+ Gen 3 until a log shows more (GitHub issue #2).
+    // the cut-down v73s (8s Gen 3, 7+ Gen 3, 7 Gen 4): 8 Gen 2's downloads and engine, Anima only and untried: the engine asks
     // for 4 MB of VTCM where the chip has less than 8 and sizes the blocks' tiles to it; whatever is laid out for 8 MB says so and stops.
-    SMALL73("8gen2", "v73", linkedMapOf("SM8635" to "Snapdragon 8s Gen 3", "SM7675" to "Snapdragon 7+ Gen 3"), emptySet());
+    SMALL73("8gen2", "v73", linkedMapOf("SM8635" to "Snapdragon 8s Gen 3", "SM7675" to "Snapdragon 7+ Gen 3",
+        "SM7750" to "Snapdragon 7 Gen 4"), setOf("SM8635"));   // 8s Gen 3 out of beta (0.11.3); 7+ Gen 3 and 7 Gen 4 still trial
 
-    /** a chip on which only Anima is offered, as a trial ([SMALL73]): 7+ Gen 3. 8s Gen 3 is offered what 8s Gen 4 is ([noFp16]) */
+    /** a chip on which only Anima is offered, as a trial ([SMALL73]): 7+ Gen 3, 7 Gen 4. 8s Gen 3 is offered what 8s Gen 4 is ([noFp16]) */
     val animaOnly get() = this == SMALL73 && soc != "SM8635"
-    /** no working fp16 HMX (8s Gen 4, 8s Gen 3: the engine runs INT8 only), so INT8 weights are the default */
-    val noFp16 get() = soc == "SM8735" || soc == "SM8635"
+    /** the INT8-only path (8s Gen 4, 8s Gen 3, 7 Gen 4), so INT8 weights are the default */
+    val noFp16 get() = soc == "SM8735" || soc == "SM8635" || soc == "SM7750"
+    /** 4 MB of VTCM instead of 8 (the cut-down v73s and 8s Gen 4): the INT8 attention, which has no slab fallback, holds at most about
+     *  8,800 rows there, so the larger sizes stop at 1408 x 1408 */
+    val smallVtcm get() = this == SMALL73 || soc == "SM8735"
 
     /** the NPU's name, the same for every SoC of the generation */
     val npu get() = "Hexagon $arch"
@@ -169,7 +175,7 @@ object Logs {
         val fs = StatFs(root.absolutePath)
         val ver = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
         val head = buildString {
-            appendLine("Kroma $ver")
+            appendLine("Metheus $ver")
             appendLine("device ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("soc ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL} · chip set ${Chip.detect()?.tag ?: "unsupported"}")
             appendLine("ram ${mi.totalMem / (1 shl 20)}MB total, ${mi.availMem / (1 shl 20)}MB free")

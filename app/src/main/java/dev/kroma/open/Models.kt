@@ -91,8 +91,27 @@ class Models(private val ctx: Context) {
     fun allFilesOf(id: String, chip: Chip): List<Item> = manifest()?.let { m ->
         val all = set(m, id) + set(m, "$id@${chip.tag}")
         val v = fmt(id).takeIf { it != "f16" }?.let { set(m, "$id~$it") }.orEmpty() + teFmt(id).takeIf { it != "f16" }?.let { set(m, "$id~te8") }.orEmpty()
-        if (v.isEmpty()) all else v.map { it.path }.toSet().let { r -> all.filter { it.path !in r } + v }
+        val withFmt = if (v.isEmpty()) all else v.map { it.path }.toSet().let { r -> all.filter { it.path !in r } + v }
+        // another version of the built-in model (the set "<pack>~v<n>", with "~<fmt>" for its INT8 / Q4 copy): its block files replace these
+        val vt = ver(id).takeIf { it != versions(id).first() }?.let { "v" + it.replace(".", "") }
+        // the version's own fp16 engine files, with its INT8 / Q4 block files over them when that format is chosen
+        // (a format the version has no set for, e.g. Q4: the version is left out, so no fp16 blocks sit under Q4's format.txt)
+        val vv = vt?.let { t -> val base = set(m, "$id~$t"); val f = fmt(id); val q = if (f == "f16") emptyList() else set(m, "$id~$t~$f")
+            if (f != "f16" && q.isEmpty()) emptyList() else if (q.isEmpty()) base else q.map { it.path }.toSet().let { r -> base.filter { it.path !in r } + q } }.orEmpty()
+        (if (vv.isEmpty()) withFmt else vv.map { it.path }.toSet().let { r -> withFmt.filter { it.path !in r } + vv }) + (if (editOn(id)) set(m, "$id~edit") else emptyList())
     } ?: emptyList()
+
+    /** The versions of a pack's built-in model: its own first (Anima: Turbo 1.1), then each "<pack>~v<n>" set of the manifest (v10 = 1.0, v12 = 1.2) */
+    fun versions(id: String): List<String> = listOf(if (id == "anima") "1.1" else "") + (manifest()?.getJSONObject("sets")?.keys()?.asSequence()
+        ?.mapNotNull { Regex("^" + Regex.escape(id) + "~v(\\d)(\\d+)$").find(it)?.let { r -> r.groupValues[1] + "." + r.groupValues[2] } }?.toList()?.sorted() ?: emptyList())
+    fun ver(id: String): String = prefs.getString("ver_$id", null)?.takeIf { it in versions(id) } ?: versions(id).first()
+    fun setVer(id: String, v: String) { prefs.edit().putString("ver_$id", v).apply() }
+
+    /** A model's optional edit files (the manifest set "<pack>~edit": Krea 2's vision tower), ticked in its breakdown; off by default */
+    fun hasEdit(id: String) = manifest()?.getJSONObject("sets")?.has("$id~edit") == true
+    fun editOn(id: String) = prefs.getBoolean("edit_$id", false) && hasEdit(id)
+    fun setEdit(id: String, on: Boolean) { prefs.edit().putBoolean("edit_$id", on).apply() }
+    fun editFiles(id: String): List<Item> = manifest()?.let { set(it, "$id~edit") } ?: emptyList()
 
     /** The weight formats a model pack comes in: "f16" (as made, the default) and the sets "<pack>~i8" / "<pack>~q4" of the manifest,
      *  each replacing the image model's block files (and adding format.txt, which the engine reads: none = fp16). INT8 took Q8's place
@@ -124,6 +143,13 @@ class Models(private val ctx: Context) {
      *  files and format.txt), so the new ones come down and no fp16 run reads a format.txt left from INT8 / Q8 / Q4. */
     fun applyFormats(ids: Set<String>) {
         val m = manifest() ?: return
+        // a version changed: the built-in model's block files go (they share their paths between versions), the chosen one comes down
+        for (id in ids) {
+            val have = prefs.getString("ver_have_$id", versions(id).first())!!; val want = ver(id)
+            if (have == want) continue
+            allFilesOf(id, Chip.detect() ?: continue).filter { isBase(it) }.forEach { File(root, it.path).delete(); File(root, it.path + ".part").delete() }
+            prefs.edit().putString("ver_have_$id", want).apply(); Logs.add("model version $id: $have -> $want")
+        }
         for (id in ids) {
             val have = prefs.getString("fmt_have_$id", "f16")!!; val want = fmt(id)
             if (have == want) continue

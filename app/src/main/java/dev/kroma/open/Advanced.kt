@@ -56,6 +56,8 @@ object Advanced {
     /** FLUX.2 Klein: the built-in models are distilled (4 steps, one pass); a base (not distilled) fine-tune wants CFG and more steps */
     val KLEIN_TURBO = Defaults("euler", "simple", 3f, 1f, 4)
     val KLEIN_BASE = Defaults("euler", "simple", 3f, 4f, 25)
+    /** Z-Image Turbo as ZImageGen runs it: its own Euler loop, shift 3, 8 steps, no CFG (nothing here is read for it) */
+    val ZIMAGE_TURBO = Defaults("euler", "simple", 3f, 1f, 8)
     /** SDXL 1.0 as SdxlGen runs it: its own Euler loop, cfg 7, at least 20 steps (only the negative prompt and cfg are read from here) */
     val SDXL_DEFAULT = Defaults("euler", "simple", 3f, 7f, 20)
     fun defaults(): Defaults {

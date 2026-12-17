@@ -8,7 +8,7 @@ DSP (FastRPC, QuRT, HAP), which are part of the phone's software and proprietary
 modify this program, or any covered work, by linking or combining it with those interfaces, you are granted permission
 to convey the resulting work without their source code. They are not part of this repository.
 
-**Public sources of the engine's hardware details.** The engine's NPU code is Kroma's own, written against these public,
+**Public sources of the engine's hardware details.** The engine's NPU code is Metheus's own, written against these public,
 openly licensed projects:
 
 - The HMX matrix instructions of its fp16 and W8A8 INT8 routines, and the W8A8 scheme (2-plane output, u8 activations with
@@ -24,4 +24,4 @@ Center, Inc., BSD-3-Clause.
 The model files the app downloads are not covered by the GPL. Each is under its own license; see
 `app/src/main/assets/NOTICE.txt`.
 
-Snapdragon is a trademark of Qualcomm Incorporated. Kroma is an independent project, not affiliated with or endorsed by Qualcomm.
+Snapdragon is a trademark of Qualcomm Incorporated. Metheus is an independent project, not affiliated with or endorsed by Qualcomm.

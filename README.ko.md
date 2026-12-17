@@ -1,29 +1,31 @@
 [English](README.md) | **한국어**
 
-<h1 align="center"><img src="docs/icon.png" alt="" width="44" align="absmiddle" /> Kroma</h1>
+<h1 align="center"><img src="docs/icon.png" alt="" width="44" align="absmiddle" /> Metheus</h1>
 
-<p align="center"><a href="https://t.me/+hIkBf_hlX280NjM1"><img src="https://img.shields.io/badge/Telegram-Kroma-26A5E4?logo=telegram&logoColor=white" alt="텔레그램 그룹"></a></p>
+<p align="center"><a href="https://t.me/+hIkBf_hlX280NjM1"><img src="https://img.shields.io/badge/Telegram-Metheus-26A5E4?logo=telegram&logoColor=white" alt="텔레그램 그룹"></a></p>
 
-Kroma는 Snapdragon 폰의 NPU로 이미지 생성 모델을 돌리는 안드로이드 앱입니다. 이미지 모델들을 fp16 가중치 그대로 돌릴 수 있고, 더 빠르게 돌리고 싶으면 INT8로 바꿔 쓸 수 있습니다. 프롬프트와 생성한 이미지는 외부로 전송되지 않습니다.
+Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델을 돌리는 안드로이드 앱입니다. 이미지 모델들을 fp16 가중치 그대로 돌릴 수 있고, 더 빠르게 돌리고 싶으면 INT8로 바꿔 쓸 수 있습니다. 프롬프트와 생성한 이미지는 외부로 전송되지 않습니다.
 
-0.11.2는 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
+0.12.0은 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
 
 [**APK 다운로드**](../../releases/latest) · [**텔레그램**](https://t.me/+hIkBf_hlX280NjM1) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
 
-![Kroma로 만든 이미지](docs/showcase.jpg)
+![Metheus로 만든 이미지](docs/showcase.jpg)
 
-*모두 Kroma로 생성한 이미지입니다. Krea 2 Turbo 위주이며, Anima Turbo, FLUX.2 Klein 이미지가 섞여 있습니다. 결과는 프롬프트와 설정에 따라 달라집니다.*
+*모두 이 앱으로 생성한 이미지입니다. Krea 2 Turbo 위주이며, Anima Turbo, FLUX.2 Klein 이미지가 섞여 있습니다. 결과는 프롬프트와 설정에 따라 달라집니다.*
 
 ## 특징
 
 * fp16 원본이 기본이며, INT8(절반 용량, 더 빠름)이나 Q4로 바꿔 쓸 수 있습니다.
+* Anima Turbo는 1.1이 기본이며, 1.0과 1.2를 골라 쓸 수 있습니다.
 * .safetensors·.gguf 파인튠은 폰에서 바로 변환합니다.
 * LoRA(LoKr·DoRA 포함)는 파일이나 Civitai·Hugging Face 브라우저로 넣으며, 런타임 방식으로 적용합니다(최대 4096랭크, SDXL 512랭크).
-* txt2img, img2img, 인페인팅, 아웃페인팅, ×2 업스케일, FLUX.2 Klein 참조 편집(최대 3장)을 지원합니다.
+* txt2img, img2img, 인페인팅(눌러서 물체를 마스크로 선택), 아웃페인팅, ×2 업스케일, FLUX.2 Klein 참조 편집(최대 3장)을 지원합니다.
 * YuE2로 스타일과 가사를 넣어 보컬이 있는 곡을 만듭니다.
+* 로컬 이미지 API(127.0.0.1:8081)로 SillyTavern 등 폰 안의 다른 앱이 이미지를 요청할 수 있습니다.
 * 한·일·중·러 프롬프트를 폰 안에서 영어로 번역하고, Danbooru 태그를 추천합니다.
 * 모델을 받은 뒤에는 인터넷 없이 쓸 수 있습니다. 계정도 서버도 없습니다.
-* 앱은 영어, 한국어, 중국어 간체·번체, 일본어, 러시아어, 스페인어, 포르투갈어를 지원합니다.
+* 앱은 영어, 한국어, 중국어 간체·번체, 일본어, 러시아어, 스페인어, 포르투갈어, 독일어, 프랑스어를 지원합니다.
 
 ![앱 화면](docs/screens.jpg)
 
@@ -39,13 +41,14 @@ Kroma는 Snapdragon 폰의 NPU로 이미지 생성 모델을 돌리는 안드로
 |FLUX.2 Klein 4B Turbo|참조 이미지 편집|Apache 2.0|
 |FLUX.2 Klein 9B Turbo|더 정확한 참조 이미지 편집|FLUX Non-Commercial License|
 |MOSS-Image Turbo|실사, 애니메이션 일러스트|Apache 2.0|
+|Z-Image Turbo|실사|Apache 2.0|
 |YuE2|가사가 있는 곡|CC BY-NC 4.0|
 
 ## 지원 기기
 
-RAM 12GB 이상인 Snapdragon 폰을 권장하며, RAM 8GB 기기에선 테스트되지 않았습니다. 이미지 모델은 Kroma의 자체 NPU 엔진인 [Kengine](https://github.com/Pixfanthav/Kengine)으로 돌며, 칩 제조사의 AI 런타임이나 SDK를 쓰지 않습니다.
+RAM 12GB 이상인 Snapdragon 폰을 권장하며, RAM 8GB 기기에선 테스트되지 않았습니다. 이미지 모델은 앱의 자체 NPU 엔진인 [Kengine](https://github.com/Pixfanthav/Kengine)으로 돌며, 칩 제조사의 AI 런타임이나 SDK를 쓰지 않습니다.
 
-Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원하며, 8s Gen 4 폰은 INT8 전용 경로로 돌아가며, Anima·MOSS-Image는 실기기에서 확인해 지원하고 FLUX.2 Klein·Krea 2는 시험 지원합니다. 8s Gen 3 폰은 같은 경로로 같은 모델을 시험 지원합니다. Anima부터 써 보세요. Anima가 안 되면 다른 모델도 되지 않습니다. 7+ Gen 3 폰은 Anima만 시험 지원합니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
+Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합니다. 8s Gen 4·8s Gen 3 폰은 INT8 전용 경로로 Anima, MOSS-Image, FLUX.2 Klein, Krea 2를 지원하고, Z-Image는 1408×1408까지 시험 지원합니다. 7+ Gen 3·7 Gen 4 폰은 Anima만 시험 지원하며, 7 Gen 4는 INT8 전용 경로로 돕니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않으며, 7+ Gen 3·7 Gen 4에서는 Z-Image도 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
 
 1024×1024 한 장의 생성 시간입니다.
 
@@ -60,14 +63,14 @@ Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원하�
 
 **INT8**
 
-|칩|해당 폰|Anima 10스텝|Klein 4B 4스텝|Klein 9B 4스텝|MOSS 8스텝|Krea 2 8스텝|
-|---|---|---|---|---|---|---|
-|Snapdragon 8 Elite Gen 5|Galaxy S26 Ultra 등|18.2초|11.8초|23.7초|30.4초|50.9초|
-|Snapdragon 8 Elite|Galaxy S25 시리즈 등|24.2초|15.6초|27.0초|41.2초||
-|Snapdragon 8 Gen 3|Galaxy S24 Ultra 등|25.1초|18.1초||49.3초||
-|Snapdragon 8 Gen 2|Galaxy S23 시리즈 등|32.9초|24.6초|44.7초|1분 4.9초|1분 54.0초|
+|칩|해당 폰|Anima 10스텝|Klein 4B 4스텝|Klein 9B 4스텝|MOSS 8스텝|Krea 2 8스텝|Z-Image 8스텝|
+|---|---|---|---|---|---|---|---|
+|Snapdragon 8 Elite Gen 5|Galaxy S26 Ultra 등|18.2초|11.8초|23.7초|30.4초|50.9초|33.0초|
+|Snapdragon 8 Elite|Galaxy S25 시리즈 등|24.2초|15.6초|27.0초|41.2초||42.2초|
+|Snapdragon 8 Gen 3|Galaxy S24 Ultra 등|25.1초|18.1초||49.3초||50.3초|
+|Snapdragon 8 Gen 2|Galaxy S23 시리즈 등|32.9초|24.6초|44.7초|1분 4.9초|1분 54.0초||
 
-빈칸은 미측정 항목입니다. 발열이 있으면 더 느려질 수 있습니다. SDXL은 fp16만 지원합니다.
+빈칸은 미측정 항목입니다. 발열이 있으면 더 느려질 수 있습니다. SDXL은 fp16만 지원합니다. Z-Image는 텍스트 인코더를 Q8로만 제공하며, 그 상태로 측정했습니다.
 
 YuE2는 곡이 길수록 시간이 크게 늘어납니다. Snapdragon 8 Gen 2(Galaxy S23 Ultra), 32스텝, Q8 기준:
 
@@ -98,17 +101,18 @@ YuE2는 곡이 길수록 시간이 크게 늘어납니다. Snapdragon 8 Gen 2(Ga
 
 ## 크레딧
 
-Kroma는 아래 모델과 도구를 바탕으로 만들었습니다. 전체 목록과 라이선스 전문은 `app/src/main/assets/`의 `NOTICE.txt`, `*_LICENSE.txt`, `THIRD_PARTY.txt`에서 볼 수 있습니다.
+Metheus는 아래 모델과 도구를 바탕으로 만들었습니다. 전체 목록과 라이선스 전문은 `app/src/main/assets/`의 `NOTICE.txt`, `*_LICENSE.txt`, `THIRD_PARTY.txt`에서 볼 수 있습니다.
 
 * [Krea 2 Turbo](https://krea.ai/krea-2-licensing), Krea.ai
 * [Anima](https://huggingface.co/circlestone-labs/Anima), CircleStone Labs (NVIDIA Cosmos 기반)
 * [SDXL 1.0](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0), Stability AI / 텍스트 인코더: CLIP(OpenAI), OpenCLIP(LAION) / fp16 VAE 수정: Ollin Boer Bohan
 * [FLUX.2 Klein](https://huggingface.co/black-forest-labs), Black Forest Labs
 * [MOSS-Image](https://huggingface.co/OpenMOSS-Team), OpenMOSS Team / [HaDeS MOSS Turbo](https://github.com/Devildonia/HaDeS-MOSS-Suite), HaDeS
+* [Z-Image](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo), Tongyi-MAI / VAE: [FLUX.1 오토인코더](https://huggingface.co/black-forest-labs/FLUX.1-schnell), Black Forest Labs
 * [YuE2](https://huggingface.co/m-a-p), M-A-P
 * 텍스트 인코더: [Qwen3, Qwen3-VL, Qwen3.5](https://huggingface.co/Qwen), Alibaba Cloud / VAE: [Qwen-Image VAE](https://huggingface.co/Qwen/Qwen-Image), Alibaba Cloud
 * [PLaMo 3 Translate](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF), Preferred Networks (Built with PLaMo) / [EmbeddingGemma 2](https://huggingface.co/onnx-community/embeddinggemma-2-ONNX), Google / 태그 목록: [danbooru_wikis_full](https://huggingface.co/datasets/deepghs/danbooru_wikis_full), deepghs
-* [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), Xintao Wang / [nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection), Falconsai
+* [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), Xintao Wang / [nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection), Falconsai / [MobileSAM](https://github.com/ChaoningZhang/MobileSAM), Qualcomm AI Hub 변환본
 * [ComfyUI](https://github.com/comfyanonymous/ComfyUI): 샘플러와 노이즈 스케줄 코드
 * [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp), [yue2.cpp](https://github.com/ServeurpersoCom/yue2.cpp), [ONNX Runtime](https://github.com/microsoft/onnxruntime)
 
@@ -118,8 +122,8 @@ Kroma는 아래 모델과 도구를 바탕으로 만들었습니다. 전체 목�
 
 ## 라이선스
 
-앱은 GPL-3.0 라이선스를 따릅니다(`LICENSE`, `LICENSE.NOTE.md`). 모델은 저마다 라이선스가 따로 있으며, 전문은 `app/src/main/assets/`의 `NOTICE.txt`와 `*_LICENSE.txt`에 있습니다. Anima, FLUX.2 Klein 9B, YuE2는 비상업 용도로만 쓸 수 있습니다. Kroma는 독립 프로젝트로, 위 모델의 제작사가 만들거나 보증한 앱이 아닙니다.
+앱은 GPL-3.0 라이선스를 따릅니다(`LICENSE`, `LICENSE.NOTE.md`). 모델은 저마다 라이선스가 따로 있으며, 전문은 `app/src/main/assets/`의 `NOTICE.txt`와 `*_LICENSE.txt`에 있습니다. Anima, FLUX.2 Klein 9B, YuE2는 비상업 용도로만 쓸 수 있습니다. Metheus는 독립 프로젝트로, 위 모델의 제작사가 만들거나 보증한 앱이 아닙니다.
 
-Snapdragon은 Qualcomm Incorporated의 상표입니다. Kroma는 Qualcomm과 제휴 관계가 없으며 Qualcomm의 보증을 받지 않았습니다.
+Snapdragon은 Qualcomm Incorporated의 상표입니다. Metheus는 Qualcomm과 제휴 관계가 없으며 Qualcomm의 보증을 받지 않았습니다.
 
 개발 과정에 AI가 사용되었습니다.

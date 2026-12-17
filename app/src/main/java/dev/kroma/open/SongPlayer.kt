@@ -48,7 +48,7 @@ internal fun saveSongInputs(song: File, prompt: String, seed: Long, lengthSecond
     val (style, lyrics) = Yue.split(prompt)
     runCatching {
         inputsFile(song).writeText(org.json.JSONObject().put("style", style).put("lyrics", if (lyrics.removePrefix("[Verse]").trim() == ",") "" else lyrics)
-            .put("title", title).put("seed", seed).put("yue_seconds", lengthSeconds).put("app", "Kroma").put("ai_generated", true).toString())
+            .put("title", title).put("seed", seed).put("yue_seconds", lengthSeconds).put("app", "Metheus").put("ai_generated", true).toString())
     }.onFailure { Logs.add("song inputs not kept: ${it.message}") }
 }
 
@@ -75,7 +75,7 @@ internal fun MainActivity.exportSong(song: File, create: Boolean) {
         val name = (SongTags.fileName(o?.optString("title").orEmpty()).ifEmpty { song.nameWithoutExtension }) + ".mp3"
         val values = android.content.ContentValues().apply { put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name) }
         val uri = old ?: contentResolver.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values.apply {
-            put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg"); put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, "Music/Kroma") }) ?: return
+            put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg"); put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, Folders.music(this@exportSong)) }) ?: return
         contentResolver.openOutputStream(uri, "wt")?.use { taggedCopy(song, it) }
         if (old != null) runCatching { contentResolver.update(uri, values, null, null) }
         else if (o != null) inputsFile(song).writeText(o.put("music_uri", uri.toString()).toString())

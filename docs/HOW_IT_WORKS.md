@@ -1,4 +1,4 @@
-# How Kroma works
+# How Metheus works
 
 The technical side of the app: what runs where, what is downloaded, and how the chips were checked.
 For what the app does and how to install it, see the [README](../README.md).
@@ -7,7 +7,7 @@ For what the app does and how to install it, see the [README](../README.md).
 
 Everything runs on the phone. The only network use is downloading model files, and LoRAs or fine-tunes when you ask for one.
 
-The image models' transformer blocks, their text encoders and their VAEs run on the phone's NPU through Kroma's own engine, [Kengine](https://github.com/Pixfanthav/Kengine),
+The image models' transformer blocks, their text encoders and their VAEs run on the phone's NPU through Metheus's own engine, [Kengine](https://github.com/Pixfanthav/Kengine),
 not through a vendor runtime. One set of weight files serves every supported chip. The weights are read from storage as
 the blocks run; the blocks that fit in memory are kept there between steps.
 
@@ -47,7 +47,7 @@ Each model has its own Hugging Face repository, with its license and notice:
 [FLUX.2-klein-4B-Kroma](https://huggingface.co/Pixfanthav/FLUX.2-klein-4B-Kroma),
 [FLUX.2-klein-9B-Kroma](https://huggingface.co/Pixfanthav/FLUX.2-klein-9B-Kroma),
 [MOSS-Image-Kroma](https://huggingface.co/Pixfanthav/MOSS-Image-Kroma),
-[YuE2-Kroma](https://huggingface.co/Pixfanthav/YuE2-Kroma), and the files every model shares in
+[YuE2-Kroma](https://huggingface.co/Pixfanthav/YuE2-Kroma), [Z-Image-Turbo-Kroma](https://huggingface.co/Pixfanthav/Z-Image-Turbo-Kroma), and the files every model shares in
 [Kroma-Shared](https://huggingface.co/Pixfanthav/Kroma-Shared), whose `manifest.json` the app reads.
 
 Downloads resume, and every file is checked against its SHA-256 before it is used. A model can be downloaded without its

@@ -35,6 +35,7 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
                 for (i in 0 until n) { val y = i / gw; val x = i % gw; z[(c32 * H + 2 * y + py) * W + 2 * x + px] = x0[c * n + i] * sd + mu } }
             // the DSP's decoder, any size, when the bundle has it
             val tm = IntArray(32); Engine.vdecAny(vae, z, 32, H, W, tm)?.let { px -> Logs.add("  vae on the DSP: product ${tm[24] / 1000} (fill ${tm[29] / 1000}) norm ${tm[27] / 1000} add ${tm[28] / 1000} ms")
+                Engine.nofp16Info()?.let { Logs.add("  $it (vae)") }
                 return android.graphics.Bitmap.createBitmap(px, 8 * W, 8 * H, android.graphics.Bitmap.Config.ARGB_8888) }
             throw IllegalStateException("VAE on the DSP failed or its files (vdec.w) are missing")
         }
@@ -123,8 +124,19 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
 
     /** the text refiner: hidden [t x 4096] -> [t x 3072] (text_embedder: proj, then two blocks with RoPE on the text rows alone) */
     fun refine(hidden: FloatArray, t: Int, gh: Int, gw: Int): FloatArray {
-        var x = lin("text_embedder.proj", hidden, t)
         val ph = phases(coords(gh, gw, t).copyOfRange(gh * gw, gh * gw + t))
+        // the engine's refiner first (Linears on the DSP, the rest on 8 threads; 36.6 s on one 8 Gen 3 this way on the CPU), this one if it fails
+        runCatching {
+            val p = "text_embedder.blocks"; val ls = listOf("qkv", "proj", "ffn_up", "ffn_gate", "ffn_down")
+            val names = listOf("text_embedder.proj") + (0..1).flatMap { b -> ls.map { "$p.$b.$it" } }
+            val wo = LongArray(11) { shapes[names[it] + ".weight"]!!.second }; val bo = LongArray(11) { shapes[names[it] + ".bias"]?.second ?: -1L }
+            val no = LongArray(8) { i -> shapes["$p.${i / 4}.${listOf("norm1", "q_norm", "k_norm", "norm2")[i % 4]}.weight"]!!.second }
+            val out = FloatArray(t * D); val t0 = android.os.SystemClock.uptimeMillis()
+            val r = Engine.mossRefine(aux, hidden, t, wo, bo, no, ph, out)
+            if (r == 0 && out.all { it.isFinite() }) { log("moss: refiner on the engine, $t rows, ${android.os.SystemClock.uptimeMillis() - t0} ms"); return out }
+            log("moss: engine refiner ${if (r == 0) "gave non-finite values" else "failed ($r)"}, the CPU path instead")
+        }.onFailure { log("moss: engine refiner skipped (${it.message}), the CPU path instead") }
+        var x = lin("text_embedder.proj", hidden, t)
         for (b in 0 until 2) {
             val p = "text_embedder.blocks.$b"
             val qkv = lin("$p.qkv", rms(x, t, D, vec("$p.norm1.weight")), t)
@@ -221,19 +233,23 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         val x = FloatArray(C * n) { (rng.nextGaussian() * sig[0]).toFloat() }
         // 5.0: MOSS-Image's shift, used by dpmpp_2m_sde only, and only for a schedule that starts at 1 (Sched's never does)
         val fs = FlowSampler(sampler, sig, 0, { FloatArray(C * n) { rng.nextGaussian().toFloat() } }, 5.0)
+        val prof = Engine.OpProf()
         var x0 = x
         for (i in 0 until sig.size - 1) {
             if (stop()) break
             t0 = System.currentTimeMillis()
             val s = sig[i].toFloat(); val mods = modulations(s * 1000f)
-            val v = velocity(x, gh, gw, txt, t, mods, { b -> onStep(i, if (useCfg) b / 2 else b) }, l)
-            if (useCfg) { val vu = velocity(x, gh, gw, ntxt!!, negT, mods, { b -> onStep(i, 21 + b / 2) }, l)
+            val v = velocity(x, gh, gw, txt, t, mods, { b -> onStep(i, if (useCfg) b / 2 else b) }, l); prof.add()
+            if (useCfg) { val vu = velocity(x, gh, gw, ntxt!!, negT, mods, { b -> onStep(i, 21 + b / 2) }, l); prof.add()
                 for (k in v.indices) v[k] = vu[k] + cfg * (v[k] - vu[k]) }
             val den = FloatArray(C * n) { x[it] - s * v[it] }
             fs.step(x, den, i); x0 = if (i + 1 < sig.size - 1) den else x
             if (i + 1 < sig.size - 1) onPreview(den)
             log("  step ${i + 1}: ${(System.currentTimeMillis() - t0) / 1000.0}s" + Logs.stats(x))
+            // whether the engine ran on the INT8-only path (8s chips, or forced), as Anima's log says it
+            if (i == 0) Engine.nofp16Info()?.let { log("  $it (dit)") }
         }
+        prof.line()?.let(log)
         return x0
     }
 

@@ -1,6 +1,6 @@
 MODEL: Krea 2 Turbo
 The files are a modified version of Krea 2 Turbo by Krea.ai, Inc.: the weights are stored in fp16 (or INT8 / Q4) and rearranged into
-the layout the Kroma engine computes in, so they run on a phone NPU. Not an official Krea product.
+the layout the Metheus engine computes in, so they run on a phone NPU. Not an official Krea product.
 
 Krea 2 is licensed under the Krea 2 Community License Agreement. For more information, visit https://krea.ai/krea-2-licensing.
 
@@ -10,7 +10,7 @@ Text encoder: Qwen3-VL-4B by Alibaba Cloud, Apache License 2.0.
 
 MODEL: Anima Turbo
 The files are a modified version of Anima Turbo by CircleStone Labs LLC: the weights are stored in fp16 (or INT8 / Q4) and rearranged into
-the layout the Kroma engine computes in, so they run on a phone NPU. The residual stream is scaled internally to stay within fp16. Not an official CircleStone product.
+the layout the Metheus engine computes in, so they run on a phone NPU. The residual stream is scaled internally to stay within fp16. Not an official CircleStone product.
 
 The CircleStone Model is licensed by CircleStone Labs LLC under the CircleStone Non-Commercial License. Copyright CircleStone Labs LLC.
 IN NO EVENT SHALL CIRCLESTONE LABS LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF THIS MODEL.
@@ -21,24 +21,24 @@ Cosmos-Predict2-2B-Text2Image and is subject to the NVIDIA Open Model License Ag
 Derivative Models (https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
 Built on NVIDIA Cosmos.
 Licensed by NVIDIA Corporation under the NVIDIA Open Model License. (The agreement's text is in NVIDIA_LICENSE.txt, shown
-in the license screen; Kroma modified the model as described above.)
+in the license screen; Metheus modified the model as described above.)
 Text encoder: Qwen3-0.6B by Alibaba Cloud, Apache License 2.0.
 
 MODEL: FLUX.2 [klein] 4B
 The files are a modified version of FLUX.2 [klein] 4B by Black Forest Labs, Apache License 2.0: the weights are stored in fp16 (or INT8 / Q4) and
-rearranged into the layout the Kroma engine computes in. Not an official Black Forest Labs product.
+rearranged into the layout the Metheus engine computes in. Not an official Black Forest Labs product.
 Text encoder: Qwen3-4B by Alibaba Cloud, Apache License 2.0. VAE: FLUX.2 autoencoder by Black Forest Labs, Apache License 2.0.
 
 MODEL: FLUX.2 [klein] 9B
 This FLUX Model is licensed by Black Forest Labs Inc. under the FLUX Non-Commercial License. Copyright Black Forest Labs Inc. IN NO EVENT SHALL BLACK FOREST LABS INC. BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH USE OF THIS MODEL.
-The files are a modified version of FLUX.2 [klein] 9B: Kroma modified the model, storing the weights in fp16 (or INT8 / Q4) and rearranging them into the
-layout the Kroma engine computes in. Non-commercial and non-production use only. Any rights to use the model are granted to you directly by
+The files are a modified version of FLUX.2 [klein] 9B: Metheus modified the model, storing the weights in fp16 (or INT8 / Q4) and rearranging them into the
+layout the Metheus engine computes in. Non-commercial and non-production use only. Any rights to use the model are granted to you directly by
 Black Forest Labs Inc. under that license (full text below). Not an official Black Forest Labs product and not endorsed by it.
 Text encoder: Qwen3-8B by Alibaba Cloud, Apache License 2.0, as released with the model.
 
 MODEL: SDXL 1.0
 The files are a modified version of stable-diffusion-xl-base-1.0 by Stability AI, licensed under the CreativeML Open RAIL++-M License
-(full text below): Kroma changed the files, storing the UNet in fp16 and rearranging it into the layout the Kroma engine computes in.
+(full text below): Metheus changed the files, storing the UNet in fp16 and rearranging it into the layout the Metheus engine computes in.
 The model and anything derived from it are subject to paragraph 5 of that license: you may not use them for the uses listed in its
 Attachment A (Use Restrictions). Not an official Stability AI product.
 Text encoders: CLIP ViT-L/14 (OpenAI) and OpenCLIP ViT-bigG/14 (LAION), as released with SDXL 1.0. Tokenizer: CLIP's, MIT License.
@@ -46,7 +46,7 @@ VAE: SDXL-VAE-FP16-Fix by Ollin Boer Bohan (madebyollin/sdxl-vae-fp16-fix), MIT 
 
 MODEL: MOSS-Image-SFT
 The files are a modified version of MOSS-Image-SFT by the OpenMOSS Team, Apache License 2.0: the weights are stored in fp16 (or INT8 / Q4)
-and rearranged into the layout the Kroma engine computes in. Not an official OpenMOSS product.
+and rearranged into the layout the Metheus engine computes in. Not an official OpenMOSS product.
 Turbo (8 and 4 steps): HaDeS MOSS Turbo (HaDeS-MOSS-Turbo-8steps-v0.7, HaDeS-MOSS-Turbo-v0.6) by HaDeS (Devildonia),
 Apache License 2.0, applied unmerged; its LICENSE and NOTICE are in moss_bundle/turbo8 and turbo4. Its NOTICE: "These LoRA weights
 were trained from MOSS-Image SFT (Apache License 2.0, OpenMOSS Team): the frozen base model, the teacher of the distillation and the
@@ -56,10 +56,16 @@ https://github.com/Devildonia/HaDeS-MOSS-Suite (MIT)."
 Text encoder: Qwen3.5-9B by Alibaba Cloud, Apache License 2.0.
 VAE: FLUX.2 autoencoder by Black Forest Labs, Apache License 2.0.
 
+MODEL: Z-Image Turbo
+The files are a modified version of Z-Image-Turbo by Tongyi-MAI (Alibaba), Apache License 2.0: the weights are stored in fp16 (or INT8)
+and rearranged into the layout the Metheus engine computes in. Not an official Tongyi-MAI product.
+Text encoder: Qwen3-4B by Alibaba Cloud, Apache License 2.0, stored in 8 bits. VAE: FLUX.1 autoencoder (from FLUX.1 [schnell]) by Black Forest Labs,
+Apache License 2.0.
+
 MODEL: YuE2 3B
 The weights of YuE2-3B and YuE2-Vae by M-A-P (https://huggingface.co/m-a-p/YuE2-3B) are licensed under CC BY-NC 4.0
-(https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only. Kroma changed them: the 3B model is converted to 8-bit (GGUF) and the VAE
-to fp32 (GGUF), both rearranged into the Kroma engine's layout. Provided without warranty. Run through yue2.cpp, Copyright (c) 2023-2026 The yue2.cpp authors, MIT License,
+(https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only. Metheus changed them: the 3B model is converted to 8-bit (GGUF) and the VAE
+to fp32 (GGUF), both rearranged into the Metheus engine's layout. Provided without warranty. Run through yue2.cpp, Copyright (c) 2023-2026 The yue2.cpp authors, MIT License,
 and ggml, MIT License.
 
 TRANSLATION AND TAG MATCHING (optional pack)
@@ -79,12 +85,16 @@ Redistribution and use in source and binary forms, with or without modification,
 the conditions of the BSD 3-Clause License are met (https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE).
 
 CONTENT CLASSIFIER
-Falconsai/nsfw_image_detection, Apache License 2.0. Changed by Kroma: exported to ONNX and its weights quantized to 8 bits (about a quarter of the size).
+Falconsai/nsfw_image_detection, Apache License 2.0. Changed by Metheus: exported to ONNX and its weights quantized to 8 bits (about a quarter of the size).
+
+MASK SELECTION
+MobileSAM (https://github.com/ChaoningZhang/MobileSAM), Apache License 2.0, in Qualcomm AI Hub's ONNX export, Apache License 2.0.
+Used as it is, to pick a thing by a tap when painting an inpaint mask.
 
 RUNTIME
 ONNX Runtime, Copyright (c) Microsoft Corporation, MIT License. llama.cpp and ggml, MIT License. The licenses and copyright notices of
 these and of the other third-party software are in THIRD_PARTY.txt, ONNX Runtime's own notices in ONNXRUNTIME_NOTICES.txt (both shown in the license screen).
-Snapdragon is a trademark of Qualcomm Incorporated. Kroma is not affiliated with or endorsed by Qualcomm.
+Snapdragon is a trademark of Qualcomm Incorporated. Metheus is not affiliated with or endorsed by Qualcomm.
 
 FULL TEXT: KREA 2 COMMUNITY LICENSE AGREEMENT
 Krea 2 Community License Agreement

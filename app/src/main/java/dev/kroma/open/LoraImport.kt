@@ -112,11 +112,16 @@ object LoraImport {
         if (sg == 1) -v else v
     }
     private class T(val dtype: String, val shape: IntArray, val a: Long, val b: Long)
+    /** the conversion's progress, 0..0.99, by the share of the file read so far (a tensor read twice may count twice: held under
+     *  the end); null when nobody is watching */
+    @Volatile var progress: ((Float) -> Unit)? = null
 
     /** The tensors of a safetensors file by name, read one at a time. */
     private class Reader(val raf: RandomAccessFile) {
         val ts = HashMap<String, T>(); private val base0: Long
         var meta: JSONObject? = null                                   // the file's own __metadata__, for [infoOf]
+        private val total = raf.length().coerceAtLeast(1); private var got = 0L; private var shown = -1
+        private fun tick(n: Long) { got += n; val p = (got * 100 / total).toInt().coerceAtMost(99); if (p != shown) { shown = p; progress?.invoke(p / 100f) } }
         init {
             val lenB = ByteArray(8); raf.readFully(lenB)
             val n = ByteBuffer.wrap(lenB).order(ByteOrder.LITTLE_ENDIAN).long
@@ -131,7 +136,7 @@ object LoraImport {
             }
         }
         fun read(t: T): FloatArray {
-            val bytes = ByteArray((t.b - t.a).toInt()); raf.seek(base0 + t.a); raf.readFully(bytes)
+            val bytes = ByteArray((t.b - t.a).toInt()); raf.seek(base0 + t.a); raf.readFully(bytes); tick(bytes.size.toLong())
             val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             return when (t.dtype) {
                 "F32" -> FloatArray(bytes.size / 4) { bb.getFloat(it * 4) }
@@ -139,6 +144,12 @@ object LoraImport {
                 "BF16" -> FloatArray(bytes.size / 2) { java.lang.Float.intBitsToFloat((bb.getShort(it * 2).toInt() and 0xFFFF) shl 16) }
                 "F64" -> FloatArray(bytes.size / 8) { bb.getDouble(it * 8).toFloat() }
                 "F8_E4M3", "F8_E5M2" -> { val lut = fp8Lut(t.dtype == "F8_E4M3"); FloatArray(bytes.size) { lut[bytes[it].toInt() and 0xFF] } }
+                // some trainers write .alpha as an integer scalar
+                "I64" -> FloatArray(bytes.size / 8) { bb.getLong(it * 8).toFloat() }
+                "I32" -> FloatArray(bytes.size / 4) { bb.getInt(it * 4).toFloat() }
+                "I16" -> FloatArray(bytes.size / 2) { bb.getShort(it * 2).toFloat() }
+                "I8" -> FloatArray(bytes.size) { bytes[it].toFloat() }
+                "U8" -> FloatArray(bytes.size) { (bytes[it].toInt() and 0xFF).toFloat() }
                 else -> error("tensor type ${t.dtype} is not supported")
             }
         }
@@ -152,7 +163,7 @@ object LoraImport {
             f.outputStream().buffered(1 shl 20).use { os ->
                 val inb = ByteArray(chunk * es); val ob = ByteBuffer.allocate(chunk * 2).order(ByteOrder.LITTLE_ENDIAN); var done = 0L
                 while (done < n) {
-                    val c = minOf(chunk.toLong(), n - done).toInt(); raf.readFully(inb, 0, c * es)
+                    val c = minOf(chunk.toLong(), n - done).toInt(); raf.readFully(inb, 0, c * es); tick(c.toLong() * es)
                     val bb = ByteBuffer.wrap(inb, 0, c * es).order(ByteOrder.LITTLE_ENDIAN); ob.clear()
                     for (i in 0 until c) {
                         val v = when (es) { 4 -> bb.getFloat(i * 4); 8 -> bb.getDouble(i * 8).toFloat(); 1 -> lut!![inb[i].toInt() and 0xFF]
@@ -394,7 +405,7 @@ object LoraImport {
     /** a change to first.onnx / last.onnx */
     fun hasOuter(dirs: List<File>, prefix: String): Boolean = dirs.any { d -> d.list { _, n -> n.startsWith(prefix) }?.isNotEmpty() == true }
     /** any change to Krea's 28 blocks (else there is nothing to bake into them) */
-    fun hasBlocks(dirs: List<File>): Boolean = dirs.any { d -> d.list { _, n -> n.startsWith("blocks.") || n.startsWith("layers.") || n.startsWith("kb.") }?.isNotEmpty() == true }   // layers.: MOSS-Image
+    fun hasBlocks(dirs: List<File>): Boolean = dirs.any { d -> d.list { _, n -> n.startsWith("blocks.") || n.startsWith("layers.") || n.startsWith("kb.") || n.startsWith("context_refiner.") || n.startsWith("noise_refiner.") }?.isNotEmpty() == true }   // layers.: MOSS-Image, Z-Image; *_refiner.: Z-Image
 
     /** The Linears of a Krea 2 block that take an adapter, with (in, out). */
     val KREA_IO = mapOf("attn.wq" to (6144 to 6144), "attn.wk" to (6144 to 1536), "attn.wv" to (6144 to 1536), "attn.gate" to (6144 to 6144), "attn.wo" to (6144 to 6144),
@@ -431,7 +442,7 @@ object LoraImport {
             (f.length() / 2 / inD).toInt() } ?: 0
 
     /**
-     * Which model a LoRA file is for, from its tensor names and sizes: "sdxl", "klein", "klein9", "moss", "anima", "krea", or null.
+     * Which model a LoRA file is for, from its tensor names and sizes: "sdxl", "klein", "klein9", "moss", "anima", "krea", "zimage", or null.
      * The app converts a picked file for the model it is made for, whichever model the main screen happens to show.
      */
     fun detect(src: File): String? = RandomAccessFile(src, "r").use { raf ->
@@ -439,9 +450,12 @@ object LoraImport {
         val bases = ts.keys.map { it.replace(Regex("\\.(lora_(?:A|B|down|up)(?:\\.[^.]+)?\\.weight|lora\\.(?:down|up)(?:\\.[^.]+)?\\.weight|lokr_\\w+|hada_\\w+|dora_scale|alpha)$"), "") }.toSet()
         // SDXL (kohya's SGM keys, diffusers/PEFT down_blocks/mid_block/up_blocks with transformer_blocks)
         if (bases.any { SDXL_KEY.containsMatchIn(stripPrefixes(it)) }) return@use "sdxl"
-        var anima = 0; var krea = 0; var moss = 0; var klein = 0
+        var anima = 0; var krea = 0; var moss = 0; var klein = 0; var zimg = 0
         val kb = ArrayList<String>()
         for (b in bases) {
+            // Z-Image's blocks (layers / context_refiner / noise_refiner with attention.* and feed_forward.*), with its width:
+            // Lumina 2 has the same names at 2304
+            if (zimgCanon(b) != null && ts.entries.any { (n, t) -> n.startsWith("$b.") && t.shape.size == 2 && (t.shape.contains(3840) || t.shape.contains(11520) || t.shape.contains(10240) || t.shape.contains(15360)) }) { zimg++; continue }
             val kc = kleinCanon(b)
             if (KLEIN_KEY.matches(kc) && KLEIN_ONLY.containsMatchIn(kc)) { klein++; kb.add(b); continue }
             val mc = mossCanon(b)
@@ -466,7 +480,7 @@ object LoraImport {
             return w1r * w2r == 4096 || w1c * w2c == 4096
         }
         val k9 = klein > 0 && kb.any { has4096(it) }
-        when { k9 -> "klein9"; klein > 0 -> "klein"; moss > 0 && moss >= anima && moss >= krea -> "moss"; anima > 0 && anima >= krea -> "anima"; krea > 0 -> "krea"; else -> null }
+        when { zimg > 0 && zimg >= moss + anima + krea + klein -> "zimage"; k9 -> "klein9"; klein > 0 -> "klein"; moss > 0 && moss >= anima && moss >= krea -> "moss"; anima > 0 && anima >= krea -> "anima"; krea > 0 -> "krea"; else -> null }
     }
 
     // ---------------------------------------------------------------- SDXL
@@ -836,6 +850,66 @@ object LoraImport {
                 }
                 else -> if (putLokr(rd, b0, "$name$mod", out, io.second, io.first)) { putDora(rd, b0, "$name$mod", out, io.second); 1 } else 0
             }
+            if (added > 0) done += added else skipped++
+        }
+        if (done == 0) { out.deleteRecursively(); error(UNSUPPORTED) }
+        File(out, "info.json").writeText(infoOf(src).put("source", src.name).put("pairs", done).put("skipped", skipped).toString())
+        Result(done, skipped)
+    }
+
+    // ---------------------------------------------------------------- Z-Image Turbo
+    // the 34 blocks (context_refiner 0-1, noise_refiner 0-1, layers 0-29) by diffusers', ComfyUI's and kohya's names; the
+    // engine reads <block>.attention.to_q / to_k / to_v / to_out.0 and <block>.feed_forward.w1 / w3 / w2, at the model's own
+    // scale (the engine folds kconv's 1/4 and 1/8 itself). ComfyUI's fused qkv is split by rows here.
+    private val ZIMG_BLK = Regex("^(context_refiner|noise_refiner|layers)[._]([0-9]+)[._](.+)$")
+    private val ZIMG_TAIL = mapOf("attention.to.q" to "attention.to_q", "attention.to.k" to "attention.to_k", "attention.to.v" to "attention.to_v",
+        "attention.to.out.0" to "attention.to_out.0", "attention.out" to "attention.to_out.0", "attention.qkv" to "attention.qkv",
+        "feed.forward.w1" to "feed_forward.w1", "feed.forward.w3" to "feed_forward.w3", "feed.forward.w2" to "feed_forward.w2",
+        "adaln.modulation.0" to ZIMG_ADA)
+    /** the modulation (256 -> 15360) runs on the CPU (ZImageGen), so its pairs are kept as outer.<block>.adaLN_modulation.0.{A,B}.f16 */
+    const val ZIMG_ADA = "adaLN_modulation.0"
+    private val ZIMG_IO = mapOf("attention.to_q" to (3840 to 3840), "attention.to_k" to (3840 to 3840), "attention.to_v" to (3840 to 3840),
+        "attention.to_out.0" to (3840 to 3840), "attention.qkv" to (3840 to 11520),
+        "feed_forward.w1" to (3840 to 10240), "feed_forward.w3" to (3840 to 10240), "feed_forward.w2" to (10240 to 3840), ZIMG_ADA to (256 to 15360))
+    /** (block prefix, engine module) of a Z-Image LoRA layer name, or null */
+    private fun zimgCanon(base: String): Pair<String, String>? {
+        val m = ZIMG_BLK.matchEntire(stripKohya(base).trimStart('_')) ?: return null      // kohya's "lora_unet__layers_0_..."
+        val mod = ZIMG_TAIL[m.groupValues[3].replace('_', '.').lowercase()] ?: return null
+        if (mod == ZIMG_ADA && m.groupValues[1] == "context_refiner") return null       // the text refiner has no modulation
+        return "${m.groupValues[1]}.${m.groupValues[2]}" to mod
+    }
+    /** a Z-Image LoRA: plain pairs, LoHa, LoKr and DoRA as <block>.<module>.{A,B}.f16 / .lokr.f32 / .dora.f32 */
+    fun convertZImage(src: File, out: File): Result = RandomAccessFile(src, "r").use { raf ->
+        val rd = Reader(raf); val ts = rd.ts; out.mkdirs(); var done = 0; var skipped = 0
+        val qkv = listOf("attention.to_q", "attention.to_k", "attention.to_v"); val qkvRows = listOf(3840, 3840, 3840)
+        fun emit(b0: String, blk: String, mod: String, a: FloatArray, b: FloatArray, scale: Float) {
+            if (mod == ZIMG_ADA) {      // plain pairs only: a DoRA magnitude is not applied on the CPU path
+                if (rd.ts.containsKey("$b0.dora_scale")) { skipped++; return }
+                write(File(out, "outer.$blk.$mod.A.f16"), a); write(File(out, "outer.$blk.$mod.B.f16"), b, scale); done++; return }
+            if (mod != "attention.qkv") { write(File(out, "$blk.$mod.A.f16"), a); write(File(out, "$blk.$mod.B.f16"), b, scale); putDora(rd, b0, "$blk.$mod", out, ZIMG_IO[mod]!!.second); done++; return }
+            val part = b.size / 3
+            for ((j, nm) in qkv.withIndex()) { write(File(out, "$blk.$nm.A.f16"), a); write(File(out, "$blk.$nm.B.f16"), b.copyOfRange(j * part, (j + 1) * part), scale); done++ }
+            putDoraSplitRows(rd, b0, qkv.map { "$blk.$it" }, qkvRows, out)
+        }
+        for ((b0, p) in rd.pairs()) {
+            val (blk, mod) = zimgCanon(b0) ?: run { skipped++; null } ?: continue
+            val io = ZIMG_IO.getValue(mod); val ta = ts[p.first]!!; val tb = ts[p.second]!!
+            if (ta.shape.size != 2 || tb.shape.size != 2 || ta.shape[0] != tb.shape[1] || ta.shape[1] != io.first || tb.shape[0] != io.second) { skipped++; continue }
+            emit(b0, blk, mod, rd.read(ta), rd.read(tb), rd.scale(b0, p.third, ta.shape[0]))
+        }
+        for (b0 in rd.hadaBases()) {
+            val (blk, mod) = zimgCanon(b0) ?: run { skipped++; null } ?: continue
+            val io = ZIMG_IO.getValue(mod)
+            val hd = readHada(rd, b0, io.second, io.first) ?: run { skipped++; null } ?: continue
+            emit(b0, blk, mod, hd.first, hd.second, hd.third)
+        }
+        for (b0 in rd.lokrBases()) {
+            val (blk, mod) = zimgCanon(b0) ?: run { skipped++; null } ?: continue
+            val io = ZIMG_IO.getValue(mod)
+            if (mod == ZIMG_ADA) { skipped++; continue }
+            val added = if (mod == "attention.qkv") { val nms = qkv.map { "$blk.$it" }
+                putLokrSplitRows(rd, b0, nms, qkvRows, out, io.first).also { if (it > 0) putDoraSplitRows(rd, b0, nms, qkvRows, out) } }
+            else if (putLokr(rd, b0, "$blk.$mod", out, io.second, io.first)) { putDora(rd, b0, "$blk.$mod", out, io.second); 1 } else 0
             if (added > 0) done += added else skipped++
         }
         if (done == 0) { out.deleteRecursively(); error(UNSUPPORTED) }

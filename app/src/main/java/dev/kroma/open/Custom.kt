@@ -87,7 +87,9 @@ object Custom {
     }
     /** the downloaded models an INT8 copy can be made of: an fp16 bundle (no format.txt: not a Q8 / Q4 set) of a DiT the engine runs
      *  in INT8 (SDXL's UNet has no INT8 path) */
-    val I8_KINDS = listOf("anima", "krea", "moss", "klein", "klein9")
+    val I8_KINDS = listOf("anima", "krea", "moss", "klein", "klein9", "zimage")
+    /** kconv's name for a kind where it differs from the app's */
+    fun kconvKind(kind: String) = if (kind == "zimage") "zimg" else kind
     fun i8Source(models: File, kind: String): File? = File(models, "${kind}_bundle/engine").takeIf {
         kind in I8_KINDS && File(it, "weights_b0.f16").isFile && !File(it, "format.txt").exists() }
     fun blockCount(engine: File) = engine.listFiles()?.count { Regex("weights_b\\d+\\.f16").matches(it.name) } ?: 0
@@ -117,7 +119,7 @@ object Custom {
             // the engine's other files (embedders, final layer, klein.txt ...) as the bundle has them; only the blocks are converted
             src.listFiles()?.filter { it.isFile && !it.name.startsWith("weights_b") && it.name != "format.txt" }?.forEach { it.copyTo(File(out, it.name)) }
             progress(0, nb)
-            val pr = ProcessBuilder(File(libDir, "libkconv.so").absolutePath, "--f16-to-i8", kind, src.absolutePath, out.absolutePath, "4").redirectErrorStream(true).start()
+            val pr = ProcessBuilder(File(libDir, "libkconv.so").absolutePath, "--f16-to-i8", kconvKind(kind), src.absolutePath, out.absolutePath, "4").redirectErrorStream(true).start()
             p = pr
             val stopper = Thread { try { while (pr.isAlive) { if (stop()) { end(); break }; Thread.sleep(300) } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
             pr.inputStream.bufferedReader().forEachLine { l ->
@@ -128,7 +130,7 @@ object Custom {
             if (stop()) throw InterruptedException()
             if (code != 0 || done < nb || runCatching { File(out, "format.txt").readText().trim() }.getOrNull() != "i8")
                 throw IllegalStateException(tail.joinToString(" / ").ifEmpty { "converter exit $code" })
-            writeDefaults(dir, when (kind) { "krea" -> Advanced.KREA_TURBO; "moss" -> Advanced.MOSS_TURBO; "klein", "klein9" -> Advanced.KLEIN_TURBO; else -> Advanced.TURBO })
+            writeDefaults(dir, when (kind) { "krea" -> Advanced.KREA_TURBO; "moss" -> Advanced.MOSS_TURBO; "klein", "klein9" -> Advanced.KLEIN_TURBO; "zimage" -> Advanced.ZIMAGE_TURBO; else -> Advanced.TURBO })
             File(dir, I8COPY).writeText(""); File(dir, "kind.txt").writeText(kind); File(dir, UNFINISHED).delete()
         } catch (e: Throwable) { end(); dir.deleteRecursively(); throw e }
     }
@@ -176,9 +178,7 @@ object Custom {
             val stopper = Thread { try { while (pr.isAlive) { if (stop()) { end(); break }; Thread.sleep(300) } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
             pr.inputStream.bufferedReader().forEachLine { l ->
                 tail.addLast(l); if (tail.size > 4) tail.removeFirst()
-                // Z-Image: the converter reads it, the app does not run it yet. Stopped here, not after the whole conversion
-                if (l.startsWith("Z-Image")) { end(); throw IllegalStateException("Z-Image models are not supported yet") }
-                Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); if (l.startsWith("Krea")) kind = "krea" else if (l.startsWith("MOSS")) kind = "moss" else if (l.startsWith("FLUX.2 Klein")) kind = "klein" else if (l.startsWith("SDXL")) kind = "sdxl"; progress(0, nb) }
+                Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); if (l.startsWith("Krea")) kind = "krea" else if (l.startsWith("MOSS")) kind = "moss" else if (l.startsWith("FLUX.2 Klein")) kind = "klein" else if (l.startsWith("SDXL")) kind = "sdxl" else if (l.startsWith("Z-Image")) kind = "zimage"; progress(0, nb) }
                 if (l.startsWith("block ") && l.contains("done")) progress(++done, nb)
             }
             val code = pr.waitFor(); stopper.join(1000)

@@ -67,13 +67,21 @@ internal fun MainActivity.loraOf(model: String) = loraList(model).firstOrNull()?
 internal fun MainActivity.strengthText(pct: Int) = strengthOf(pct)
 
 internal fun MainActivity.loraLabel() { val v = loraList(loraModel)
-    loraBtn?.visibility = if (loraModel == "yue") View.GONE else View.VISIBLE      // YuE2 comes as it is: no LoRAs, no fine-tunes
+    // YuE2 comes as it is: no LoRAs, no fine-tunes. Z-Image: no img2img
+    val plain = loraModel == "yue" || loraModel == "zimage"
+    loraBtn?.visibility = if (loraModel == "yue") View.GONE else View.VISIBLE   // Z-Image: LoRAs yes, a start picture no
     yueLenBtn?.visibility = if (loraModel == "yue") View.VISIBLE else View.GONE
-    imgStartBtn?.visibility = if (loraModel != "yue" && loraModel != "moss") View.VISIBLE else View.GONE
+    imgStartBtn?.visibility = if (!plain && loraModel != "moss") View.VISIBLE else View.GONE
     // Klein takes the start image as its reference (editing), not as img2img: no strength or mask for it
     imgStartBtn?.text = startLabel(); startThumbsRefresh()
-    denoiseBtn?.visibility = if (loraModel != "yue" && loraModel != "moss" && !loraModel.startsWith("klein") && imgStart().isFile) View.VISIBLE else View.GONE
-    maskBtn?.visibility = denoiseBtn?.visibility ?: View.GONE; fitBtn?.visibility = denoiseBtn?.visibility ?: View.GONE
+    startModeRow?.visibility = if (canEdit(loraModel)) View.VISIBLE else View.GONE
+    val kleinEdit = loraModel.startsWith("klein") && editMode() && imgStart().isFile
+    // a painted mask says where the edit may change the first picture: the automatic "changed part only" is not needed then
+    keepRow?.visibility = if (kleinEdit && !imgMask().isFile) View.VISIBLE else View.GONE
+    denoiseBtn?.visibility = if (!plain && loraModel != "moss" && !editMode() && imgStart().isFile) View.VISIBLE else View.GONE
+    // Klein's img2img has the strength only (no mask, no outpaint yet)
+    maskBtn?.visibility = if (loraModel.startsWith("klein")) (if (kleinEdit) View.VISIBLE else View.GONE) else denoiseBtn?.visibility ?: View.GONE
+    fitBtn?.visibility = if (loraModel.startsWith("klein")) View.GONE else maskBtn?.visibility ?: View.GONE
     loraBtn?.text = when {
         v.isEmpty() -> tr(R.string.lora_off)
         v.size == 1 -> tr(R.string.lora_on, v[0].first, strengthText(v[0].second))
@@ -180,7 +188,7 @@ internal fun MainActivity.loraSheet(d: File, promptEt: EditText?, after: () -> U
         .setNeutralButton(tr(R.string.delete)) { _, _ ->
             AlertDialog.Builder(this).setTitle(tr(R.string.delete_from_this_phone, d.name))
                 .setPositiveButton(tr(R.string.delete)) { _, _ ->
-                    val m = d.parentFile?.name ?: "krea"; setLoraList(m, loraList(m).filterNot { it.first == d.name }); d.deleteRecursively(); Logs.add("lora deleted"); loraLabel(); after() }
+                    val m = d.parentFile?.name ?: "krea"; setLoraList(m, loraList(m).filterNot { it.first == d.name }); dropLoraCopies(m, d); d.deleteRecursively(); Logs.add("lora deleted"); loraLabel(); after() }
                 .setNegativeButton(tr(R.string.cancel), null).show() }
         .setNegativeButton(tr(R.string.cancel), null).show()
     dlg.window?.setBackgroundDrawable(round(CARD, 20))
@@ -321,8 +329,8 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
             Advanced.setCustom(kind, name); Logs.add("model ready: $kind in ${(System.currentTimeMillis() - t0) / 1000}s"); warmAfter(kind)
             tr(R.string.s_is_ready_and_chosen_for)
                 .format(name, ModelKind.family(kind))
-        } catch (e: InterruptedException) { tr(R.string.stopped_2) }
-          catch (e: Throwable) { if (stopRequested) tr(R.string.stopped_2) else {
+        } catch (e: InterruptedException) { DlCtl.takeNote()?.let { tr(it) } ?: tr(R.string.stopped_2) }
+          catch (e: Throwable) { if (stopRequested) (DlCtl.takeNote()?.let { tr(it) } ?: tr(R.string.stopped_2)) else {
               Logs.add("model failed: ${e.message?.take(200)}"); tr(R.string.could_not_get_it_ready_s).format(e.message?.take(160) ?: "") } }
         runCatching { after() }
         runOnUiThread { running = false; goBtn.text = tr(R.string.generate); bar.isIndeterminate = false; bar.progress = 0; bar.visibility = View.INVISIBLE; grid.visibility = View.GONE
@@ -332,7 +340,7 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
 
 /** a model found online: downloaded into custom/.download (resumable via .part), converted, the download deleted */
 internal fun MainActivity.downloadModel(h: LoraBrowse.Hit) {
-    if (running) return
+    if (running || DlCtl.state == DlCtl.RUNNING) return
     LoraBrowse.hfMirror = models.hfMirror
     // the site's file name as a plain name in the download folder (never a path out of it)
     val tmp = File(Custom.root(models.root), ".download/" + LoraBrowse.safeName(h.file)).apply { parentFile?.mkdirs() }
@@ -342,12 +350,15 @@ internal fun MainActivity.downloadModel(h: LoraBrowse.Hit) {
     val remMb = (h.sizeMb - haveMb).coerceAtLeast(0L)
     if (free < remMb + out + 1024) { status(tr(R.string.not_enough_space_d_gb_needed).format((remMb + out) / 1024 + 1, free / 1024)); return }
     Logs.run("model download"); Logs.add("model download from ${if (h.repo != null) "huggingface" else "civitai"}, ${h.sizeMb}MB${if (haveMb > 0) " (resuming from ${haveMb}MB)" else ""}")
+    DlCtl.begin(File(tmp.parentFile, tmp.name + ".part")) { downloadModel(h) }; showDownloadRow()
     modelJob(Custom.freeName(models.root, h.file), { tmp.delete() }, h.defaults) {
-        LoraBrowse.download(h, tmp, { stopRequested }, LoraBrowse.MODEL_MAX_MB, resume = true) { got, total ->
+        try { LoraBrowse.download(h, tmp, { stopRequested || DlCtl.stop }, LoraBrowse.MODEL_MAX_MB, resume = true) { got, total ->
             val all = maxOf(total, h.sizeMb.toLong() shl 20)
             runOnUiThread { bar.isIndeterminate = false; bar.max = (all shr 20).toInt(); bar.progress = (got shr 20).toInt() }
             status(tr(R.string.downloading_s_d_d_mb)
                 .format(h.file, got shr 20, all shr 20)) }
+        } catch (e: Throwable) { DlCtl.end(stopRequested || DlCtl.stop); showDownloadRow(); throw e }
+        DlCtl.end(false); showDownloadRow()
         tmp.absolutePath
     }
 }
@@ -452,11 +463,30 @@ internal fun MainActivity.pickFormat(src: String, then: () -> Unit) {
         tr(R.string.int8_half_the_size_faster),
         tr(R.string.q8_half_the_size),
         tr(R.string.q4_a_quarter_lower_quality))
-    val labels = fmts.map { labels0[all.indexOf(it)] }.toTypedArray()
+    // from a file under 8 bits INT8 is not half the size (about twice the file): it is offered for speed, said so
+    val labels = fmts.map { if (it == "i8" && ModelSrc.lowBit(src)) tr(R.string.int8_from_low_bit) else labels0[all.indexOf(it)] }.toTypedArray()
     val title = tr(R.string.convert_to) + if (src.isEmpty()) "" else "  ·  " + tr(R.string.source_s).format(ModelSrc.label(src))
     AlertDialog.Builder(this).setTitle(title)
         .setSingleChoiceItems(labels, fmts.indexOf(Advanced.convertFormat).coerceAtLeast(0)) { d, i -> Advanced.convertFormat = fmts[i]; d.dismiss(); then() }
         .setNegativeButton(tr(R.string.cancel), null).show()
+}
+
+/** a LoRA found online, on its own thread; Pause/Cancel under the status line ([DlCtl]), Resume calls this again */
+internal fun MainActivity.loraDownload(h: LoraBrowse.Hit, name: String) {
+    if (DlCtl.state == DlCtl.RUNNING) return
+    DlCtl.begin(File(cacheDir, "lora_in.safetensors.part")) { loraDownload(h, name) }; showDownloadRow()
+    thread { importLora(name, h.page, h.words) { tmp ->
+        try { LoraBrowse.download(h, tmp, { DlCtl.stop }, resume = true) { got, total -> val all = maxOf(total, h.sizeMb.toLong() shl 20)
+            status(tr(R.string.lora_downloading, got shr 20, all shr 20)); loraBar(got.toFloat() / all.coerceAtLeast(1)) } }
+        catch (e: Throwable) { DlCtl.end(DlCtl.stop); showDownloadRow(); throw e }
+        DlCtl.end(false); showDownloadRow() } }
+}
+
+/** the foot bar's line for a LoRA's download and conversion (they run outside a generation, which owns the line otherwise) */
+private fun MainActivity.loraBar(p: Float?) = runOnUiThread {
+    if (!barReady || running) return@runOnUiThread
+    if (p == null) { bar.progress = 0; bar.visibility = View.INVISIBLE; return@runOnUiThread }
+    bar.visibility = View.VISIBLE; bar.isIndeterminate = false; bar.max = 1000; bar.progress = (p * 1000).toInt().coerceIn(0, 1000)
 }
 
 /** Brings one LoRA file in, on the calling thread: [fetch] puts it in the cache, then it is converted and selected. */
@@ -465,7 +495,8 @@ internal fun MainActivity.importLora(name: String, page: String? = null, words: 
     var made: File? = null   // the LoRA's folder once conversion starts: a failure removes it, or it showed up as a LoRA
     var targetModel: String? = null
     try {
-        fetch(tmp); status(tr(R.string.converting_the_lora))
+        fetch(tmp); status(tr(R.string.converting_the_lora)); loraBar(0f)
+        LoraImport.progress = { p -> loraBar(p); status(tr(R.string.converting_the_lora) + " " + (p * 100).toInt() + "%") }
         // the file says which model it is for; the model on screen only decides when the file does not
         val model = LoraImport.detect(tmp) ?: loraModel; targetModel = model
         val out = File(loraRoot(model), name); out.deleteRecursively(); made = out
@@ -473,6 +504,7 @@ internal fun MainActivity.importLora(name: String, page: String? = null, words: 
             "sdxl" -> LoraImport.convertSdxl(tmp, out)
             "anima" -> LoraImport.convertAnima(tmp, out)
             "moss" -> LoraImport.convertMoss(tmp, out)
+            "zimage" -> LoraImport.convertZImage(tmp, out)
             "klein", "klein9" -> LoraImport.convertKlein(tmp, out)
             else -> LoraImport.convert(tmp, out)   // Krea 2
         }
@@ -487,6 +519,8 @@ internal fun MainActivity.importLora(name: String, page: String? = null, words: 
         status(ModelKind.family(model) + " · " + tr(R.string.lora_added, name, used) + (if (left > 0) tr(R.string.lora_left_out, left) else ""))
     } catch (e: Throwable) {
         made?.deleteRecursively()
+        val stopNote = if (e.message == "stopped") DlCtl.takeNote() else null
+        if (stopNote != null) { status(tr(stopNote)); return }
         val diag = if (tmp.isFile) " · ${LoraImport.diagnose(tmp, targetModel)}" else ""
         Logs.add("lora convert failed: ${e.message}$diag")
         status(tr(R.string.failed) + when (e.message) {
@@ -498,11 +532,11 @@ internal fun MainActivity.importLora(name: String, page: String? = null, words: 
             AlertDialog.Builder(this).setMessage(tr(R.string.lora_needs_login))
                 .setPositiveButton(tr(R.string.open_the_page)) { _, _ -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
                 .setNegativeButton(tr(R.string.cancel), null).show() } }
-    } finally { tmp.delete(); runOnUiThread { loraLabel(); loraRefill?.invoke() } }
+    } finally { LoraImport.progress = null; loraBar(null); tmp.delete(); runOnUiThread { loraLabel(); loraRefill?.invoke() } }
 }
 
 /** the models with fine-tunes to find online, the installed ones */
-private fun MainActivity.browseKinds() = listOf("anima", "krea", "moss", "klein", "klein9", "sdxl").map { it to ModelKind.family(it) }.filter { k -> models.installed(chip!!).any { it.id == k.first } || (k.first == "moss" && MossGen.present(models.root)) || (k.first == "klein" && KleinGen.present(models.root)) || (k.first == "klein9" && KleinGen.present(models.root, "klein9_bundle")) }
+private fun MainActivity.browseKinds() = listOf("anima", "krea", "moss", "klein", "klein9", "zimage", "sdxl").map { it to ModelKind.family(it) }.filter { k -> models.installed(chip!!).any { it.id == k.first } || (k.first == "moss" && MossGen.present(models.root)) || (k.first == "klein" && KleinGen.present(models.root)) || (k.first == "klein9" && KleinGen.present(models.root, "klein9_bundle")) || (k.first == "zimage" && ZImageGen.present(models.root) && ZImageGen.chipOk(chip)) }
 
 /**
  * LoRAs for the model on screen from Civitai's public listing: a search box, three sort orders, and a tap to download
@@ -575,7 +609,7 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
             .setPositiveButton(tr(R.string.download_it)) { _, _ ->
                 dlg?.dismiss(); Logs.add("lora download from ${if (h.repo != null) "hugging face" else "civitai"}, ${h.sizeMb}MB")
                 val name = h.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").trim().take(40).ifEmpty { "lora" }
-                thread { importLora(name, h.page, h.words) { tmp -> LoraBrowse.download(h, tmp, { false }) { got, total -> status(tr(R.string.lora_downloading, got shr 20, maxOf(total shr 20, h.sizeMb.toLong()))) } } }
+                loraDownload(h, name)
             }.setNegativeButton(tr(R.string.cancel), null).show()
     }
     fun load(fresh: Boolean) {
@@ -658,7 +692,7 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
     val titleTv = text(titleOf(), 20f, true)
     fun sourceRows() { keyBtn.visibility = if (!hf) View.VISIBLE else View.GONE }
     sourceRows()
-    val (kindRow, _) = chips(kinds.map { it.second }, kinds.indexOfFirst { it.first == model }.coerceAtLeast(0), quiet = true, perRow = 3) { model = kinds[it].first; titleTv.text = titleOf(); sourceRows(); load(true) }
+    val (kindRow, _) = scrollChips(kinds.map { it.second }, kinds.indexOfFirst { it.first == model }.coerceAtLeast(0)) { model = kinds[it].first; titleTv.text = titleOf(); sourceRows(); load(true) }
     if (!forModels) kindRow.visibility = View.GONE
     val help = if (forModels) tr(R.string.fine_tunes_of_this_model_the) else tr(R.string.lora_browse_help)
     val v = column(titleTv, note(help), kindRow, srcRow, keyBtn, queryEt, sortRow, list, info, more).apply { setBackgroundColor(BG) }
@@ -671,4 +705,33 @@ internal fun MainActivity.loraBrowser(forModels: Boolean = false) {
 private fun MainActivity.warmAfter(kind: String) {
     if (kind == "anima" && prefs.getString("model", "") == "anima")
         AnimaGen.warmMods(models.root, prefs.getInt("steps", Advanced.TURBO.steps), Advanced.tuning("anima")) { Logs.add(it) }
+}
+
+/** where the engine keeps a model's runtime LoRA blob (Z-Image's is "zimg", both Kleins share "klein") */
+internal fun MainActivity.loraBlobDir(kind: String) = File(models.root, "lora/" + when (kind) { "zimage" -> "zimg"; "klein9" -> "klein"; else -> kind } + "/.blob")
+
+/**
+ * A LoRA deleted: the copies made with it go too (each is read by its own tag; one made without it stays, it would only be made
+ * again). Baked weights (engine_lora beside the bundle's and each imported model's blocks), Krea 2's rewritten text and outer parts
+ * (krea/<part>_lora.onnx), several LoRAs merged (lora/<kind>/.merged), Anima's active copy (lora/anima/.active), SDXL's runtime blobs
+ * (cache/sdxl_lora). Returns how many were removed.
+ */
+internal fun MainActivity.dropLoraCopies(kind: String, dir: File): Int {
+    val path = dir.absolutePath; val name = dir.name
+    val own = runCatching { File(dir, "tag.txt").readText() }.getOrNull()      // a single LoRA's bake keys on its own tag text
+    fun read(f: File) = runCatching { f.readText() }.getOrNull() ?: ""
+    fun uses(t: String) = t.isNotEmpty() && (t.contains(path) || (own != null && t.startsWith("$own|")))
+    var n = 0
+    fun drop(vararg fs: File) { fs.filter { it.exists() }.takeIf { it.isNotEmpty() }?.let { l -> l.forEach { it.deleteRecursively() }; n++ } }
+    val bases = listOf(File(models.root, "${kind}_bundle")) + Custom.list(models.root).filter { it.kind == kind }.map { it.dir }
+    for (b in bases) File(b, "engine_lora").let { e -> if (uses(read(File(e, "tag.txt")))) drop(e) }
+    if (kind == "krea") File(models.root, "krea").listFiles { f -> f.name.endsWith("_lora.tag") }?.forEach { tf ->
+        if (uses(read(tf))) drop(File(tf.parentFile, tf.name.removeSuffix(".tag") + ".onnx"), File(tf.parentFile, tf.name.removeSuffix(".tag") + ".onnx.part"), tf) }
+    File(models.root, "lora/$kind/.merged").let { m -> val t = read(File(m, "tag.txt")); if (t.split("|").any { it.startsWith("$name:") }) drop(m) }
+    if (kind == "anima") File(models.root, "lora/anima/.active").let { a -> if (read(File(a, "tag.txt")).startsWith("$name|")) drop(a) }
+    if (kind == "sdxl") File(cacheDir, "sdxl_lora").let { s -> if (read(File(s, "key.txt")).contains(path)) drop(s) }
+    // the engine's runtime blob keeps one set, keyed inside the file: read off the set list the engine was last given
+    if (listOf(File(models.root, "lora/$kind/.set.txt"), File(models.root, "${kind}_bundle/.set.txt")).any { read(it).contains(path) }) drop(loraBlobDir(kind))
+    if (n > 0) Logs.add("lora copies made with it deleted: $n")
+    return n
 }
